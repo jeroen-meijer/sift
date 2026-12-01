@@ -1,5 +1,7 @@
 ## Upcoming
 
+## 0.5.3
+
 - fix(macos): keep the window contents in place when you scroll past either edge of the sample list with a trackpad
 - fix(audio): show the playhead and transport when you play the first sample after launch
 - fix(search): stop autocorrect from changing what you type in search
