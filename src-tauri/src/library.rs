@@ -272,10 +272,7 @@ pub fn folder_tree(
 }
 
 fn within_depth(root: &str, path: &str, max_depth: Option<u32>) -> bool {
-    match max_depth {
-        None => true,
-        Some(max) => depth_under_root(root, path) <= max,
-    }
+    max_depth.is_none_or(|max| depth_under_root(root, path) <= max)
 }
 
 fn depth_under_root(root: &str, path: &str) -> u32 {
@@ -395,15 +392,13 @@ mod tests {
             .select(roots_dsl::id)
             .first(&mut conn)
             .unwrap();
-        insert_sample(
-            &mut conn,
-            root_id,
-            "/lib/a/b/c/d/e/f/g/Drum_Loops/x.wav",
-        );
+        insert_sample(&mut conn, root_id, "/lib/a/b/c/d/e/f/g/Drum_Loops/x.wav");
         let nodes = folder_tree(&mut conn, None).unwrap();
-        assert!(nodes
-            .iter()
-            .any(|n| n.path == "/lib/a/b/c/d/e/f/g/Drum_Loops"));
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.path == "/lib/a/b/c/d/e/f/g/Drum_Loops")
+        );
         assert!(nodes.iter().any(|n| n.path == "/lib/a/b/c/d/e/f/g"));
     }
 

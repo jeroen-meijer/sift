@@ -6,6 +6,11 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 html,
 body,
 #root {
