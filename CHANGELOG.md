@@ -1,5 +1,7 @@
 ## Upcoming
 
+- fix(ci): include the changelog notes on GitHub releases and in the updater feed
+
 ## 0.5.3
 
 - fix(macos): keep the window contents in place when you scroll past either edge of the sample list with a trackpad

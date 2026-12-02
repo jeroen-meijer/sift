@@ -15,6 +15,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { releaseNotes } from "./releaseNotes";
 
 const ROOT = process.cwd();
 
@@ -113,6 +114,7 @@ function main(): void {
   const sha = argValue("--sha");
   const assetsDirArg = argValue("--assets-dir");
   if (!version || !sha || !assetsDirArg) usage();
+  const notes = releaseNotes(readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"), version);
 
   const assetsDir = resolve(ROOT, assetsDirArg);
   const files = readdirSync(assetsDir).filter((name) => !name.startsWith("."));
@@ -166,7 +168,6 @@ function main(): void {
     process.exit(1);
   }
 
-  const notes = `Sift ${version}`;
   const latest: LatestJson = {
     version,
     notes,
@@ -195,17 +196,21 @@ function main(): void {
     gh(["release", "upload", version, ...assetPaths, "--clobber"]);
   } else {
     console.log(`Creating release ${version}`);
-    gh([
-      "release",
-      "create",
-      version,
-      "--target",
-      sha,
-      "--title",
-      version,
-      "--generate-notes",
-      ...assetPaths,
-    ]);
+    gh(
+      [
+        "release",
+        "create",
+        version,
+        "--target",
+        sha,
+        "--title",
+        version,
+        "--notes-file",
+        "-",
+        ...assetPaths,
+      ],
+      { input: notes },
+    );
   }
 
   console.log(`Release ${version} ready (${basename(latestPath)} + ${files.length} staged files)`);
