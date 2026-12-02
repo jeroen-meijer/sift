@@ -28,6 +28,8 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
  */
 export const config: WebdriverIO.Config = {
   runner: "local",
+  // Headless Chrome runs without a display server.
+  autoXvfb: false,
   // Keep driver downloads out of the OS temp dir (corrupt empty folders break retries).
   cacheDir: join(repoRoot, "tmp", "wdio-cache"),
   specs: [join(e2eRoot, "specs/browser/**/*.ts")],
