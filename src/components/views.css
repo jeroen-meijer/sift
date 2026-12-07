@@ -102,8 +102,8 @@
 
 @media (max-width: 555px) {
   .settings-modal { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
-  .settings-nav { flex-direction: row; padding: 4px 8px; border-inline-end: 0; border-bottom: 1px solid var(--color-divider); }
-  .settings-nav-item { width: auto; flex: none; }
+  .settings-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; padding: 4px 8px; border-inline-end: 0; border-bottom: 1px solid var(--color-divider); }
+  .settings-nav-item { margin-bottom: 0; }
   .settings-body { padding: 12px; }
   .settings-body .settings-row { flex-wrap: wrap; }
 }
