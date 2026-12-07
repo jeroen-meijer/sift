@@ -12,7 +12,7 @@ import {
 import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { keys, SHORTCUT_ROWS, matchesBinding } from "../lib/bindings";
+import { keys, SHORTCUT_ROWS, matchesBinding, primaryModSymbol } from "../lib/bindings";
 import { formatBytes, formatCount } from "../lib/format";
 import { hotkeyId, hotkeyLabel } from "../lib/hotkey";
 import {
@@ -34,6 +34,7 @@ import {
 import { Dialog, DialogDismissButton } from "../ui/Dialog";
 import { PillSelect } from "../ui/PillSelect";
 import { Segmented } from "../ui/Segmented";
+import { ShortcutHint } from "../ui/ShortcutHint";
 import { Switch } from "../ui/Switch";
 import { BpmRangePicker } from "./BpmRangePicker";
 import { ReanalyzeLibraryDialog } from "./dialogs/ReanalyzeLibraryDialog";
@@ -68,6 +69,7 @@ interface Props {
   onChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   outputDevices: OutputDevice[];
   updater: AppUpdate;
+  onAnalysisRangeChange: (min: number, max: number) => void;
   stats: DbStats;
   onClose: () => void;
   onClearCache: () => void;
@@ -80,6 +82,7 @@ export function SettingsView({
   onChange,
   outputDevices,
   updater,
+  onAnalysisRangeChange,
   stats,
   onClose,
   onClearCache,
@@ -384,10 +387,7 @@ export function SettingsView({
                     min={settings.bpm_range_min}
                     max={settings.bpm_range_max}
                     showDefaultNote
-                    onChange={(min, max) => {
-                      onChange("bpm_range_min", min);
-                      onChange("bpm_range_max", max);
-                    }}
+                    onChange={onAnalysisRangeChange}
                   />
                 </div>
 
@@ -468,13 +468,9 @@ export function SettingsView({
 
                 <Row title={t("shortcuts.holdHover.label")} hint={t("shortcuts.holdHover.hint")}>
                   <div className="settings-button-pair">
-                    <span
-                      className={`hotkey-slot mono${settings.hold_hover_hotkey ? " bound" : ""}`}
-                    >
-                      {recording
-                        ? t("shortcuts.holdHover.recording")
-                        : (hotkeyLabel(settings.hold_hover_hotkey) ?? t("shortcuts.holdHover.unbound"))}
-                    </span>
+                    {recording ? <span>{t("shortcuts.holdHover.recording")}</span> :
+                      settings.hold_hover_hotkey ? <ShortcutHint variant="caps" hint={hotkeyLabel(settings.hold_hover_hotkey) ?? ""} /> :
+                        <span className="shortcut-unbound">{t("shortcuts.holdHover.unbound")}</span>}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -499,34 +495,31 @@ export function SettingsView({
                 </Row>
 
                 <div className="shortcut-panel">
-                  <div className="shortcut-panel-note">{t("shortcuts.fixedKeysNote")}</div>
-                  <div className="shortcut-grid">
-                    {SHORTCUT_ROWS.map((row) => (
+                  <h3>{t("shortcuts.browsing")}</h3>
+                  <dl className="shortcut-grid">
+                    {SHORTCUT_ROWS.filter((row) => row.binding === "play" || row.binding === "pause" || row.binding === "selectUp").map((row) => (
                       <div key={row.binding} className="shortcut-item">
-                        <span className="mono shortcut-keys">
-                          {row.binding === "selectUp"
-                            ? `${keys.selectUp.hint} ${keys.selectDown.hint}`
-                            : keys[row.binding].hint}
-                        </span>
-                        <span>{t(row.descriptionKey)}</span>
+                        <dt>{t(row.descriptionKey)}</dt>
+                        <dd><ShortcutHint variant="caps" hint={row.binding === "selectUp" ? [keys.selectUp.hint, keys.selectDown.hint] : keys[row.binding].hint} /></dd>
                       </div>
                     ))}
-                    <div className="shortcut-item">
-                      <span className="mono shortcut-keys">
-                        {keys.freeTime.hint}
-                        {keys.zeroCrossing.hint}
-                      </span>
-                      <span>{t("shortcuts.key.zeroFree")}</span>
-                    </div>
-                    <div className="shortcut-item">
-                      <span className="mono shortcut-keys">{keys.freeTime.hint}</span>
-                      <span>{t("shortcuts.key.range")}</span>
-                    </div>
-                    <div className="shortcut-item">
-                      <span className="mono shortcut-keys">⌘ / Ctrl</span>
-                      <span>{t("shortcuts.key.toggle")}</span>
-                    </div>
-                  </div>
+                    <div className="shortcut-item"><dt>{t("shortcuts.key.extend")}</dt><dd><ShortcutHint variant="caps" hint={keys.freeTime.hint} gesture="click" /></dd></div>
+                    <div className="shortcut-item"><dt>{t("shortcuts.key.toggle")}</dt><dd><ShortcutHint variant="caps" hint={primaryModSymbol()} gesture="click" /></dd></div>
+                  </dl>
+                </div>
+                <div className="shortcut-panel">
+                  <h3>{t("shortcuts.commands")}</h3>
+                  <dl className="shortcut-grid">
+                    <div className="shortcut-item"><dt>{t("shortcuts.key.freeTime")}</dt><dd><ShortcutHint variant="caps" hint={keys.freeTime.hint} gesture="drag" /></dd></div>
+                    <div className="shortcut-item"><dt>{t("shortcuts.key.zeroFree")}</dt><dd><ShortcutHint variant="caps" hint={`${keys.freeTime.hint}${keys.zeroCrossing.hint}`} /></dd></div>
+                    {SHORTCUT_ROWS.filter((row) => row.binding !== "play" && row.binding !== "pause" && row.binding !== "selectUp").map((row) => (
+                      <div key={row.binding} className="shortcut-item">
+                        <dt>{t(row.descriptionKey)}</dt>
+                        <dd><ShortcutHint variant="caps" hint={keys[row.binding].hint} /></dd>
+                      </div>
+                    ))}
+                    <div className="shortcut-item"><dt>{t("shortcuts.key.redo")}</dt><dd><ShortcutHint variant="caps" hint={keys.redo.hint} /></dd></div>
+                  </dl>
                 </div>
               </section>
               ) : null}

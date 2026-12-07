@@ -28,6 +28,7 @@ interface Props {
   colored: boolean;
   onSeek: (secs: number) => void;
   onSelect: (selection: Selection | null) => void;
+  onSelectionCommit: () => void;
   onDragClip: () => void;
 }
 
@@ -65,6 +66,7 @@ export function WaveformView({
   colored,
   onSeek,
   onSelect,
+  onSelectionCommit,
   onDragClip,
 }: Props) {
   const { t } = useTranslation("library");
@@ -279,6 +281,7 @@ export function WaveformView({
       return;
     }
     if (drag.pendingSeek) onSeek(drag.startSecs);
+    else if (e.type !== "pointercancel") onSelectionCommit();
   };
 
   return (

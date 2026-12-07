@@ -56,6 +56,58 @@ pub fn render_clip(path: &Path, start_secs: f64, end_secs: f64, out_path: &Path)
     Ok(())
 }
 
+pub fn save_clip(
+    source: &Path,
+    start_secs: f64,
+    end_secs: f64,
+    destination: &Path,
+) -> AppResult<()> {
+    if !destination.is_absolute()
+        || !destination
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        || !start_secs.is_finite()
+        || !end_secs.is_finite()
+        || start_secs < 0.0
+        || end_secs <= start_secs
+    {
+        return Err(AppError::msg("invalid clip destination or bounds"));
+    }
+    let previous = match fs::symlink_metadata(destination) {
+        Ok(meta)
+            if !meta.file_type().is_file() || same_file::is_same_file(source, destination)? =>
+        {
+            return Err(AppError::msg(
+                "clip destination must be a different regular file",
+            ));
+        }
+        Ok(_) => Some(same_file::Handle::from_path(destination)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let parent = destination
+        .parent()
+        .ok_or_else(|| AppError::msg("invalid clip destination"))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".sift-clip-")
+        .suffix(".wav")
+        .tempfile_in(parent)?;
+    render_clip(source, start_secs, end_secs, staging.path())?;
+    if let Some(previous) = previous {
+        if fs::symlink_metadata(destination)?.file_type().is_symlink()
+            || same_file::Handle::from_path(destination)? != previous
+        {
+            return Err(AppError::msg("clip destination changed during rendering"));
+        }
+        staging.persist(destination).map_err(|error| error.error)?;
+    } else {
+        staging
+            .persist_noclobber(destination)
+            .map_err(|error| error.error)?;
+    }
+    Ok(())
+}
+
 /// Build `{stem}_clip_{start}-{end}.wav` under `clips_dir`, with `_2`, `_3`, …
 /// if the name already exists.
 pub fn allocate_clip_path(
@@ -333,5 +385,19 @@ mod tests {
             custom_dir.join("nested").join("keep.wav").is_file(),
             "configured custom clips dir must stay untouched"
         );
+    }
+
+    #[test]
+    fn save_clip_refuses_the_source_and_its_hard_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.wav");
+        let alias = dir.path().join("alias.wav");
+        std::fs::write(&source, b"source").unwrap();
+        std::fs::hard_link(&source, &alias).unwrap();
+        for destination in [&source, &alias] {
+            let error = super::save_clip(&source, 0.0, 0.25, destination).unwrap_err();
+            assert!(error.to_string().contains("different regular file"));
+        }
+        assert_eq!(std::fs::read(&source).unwrap(), b"source");
     }
 }

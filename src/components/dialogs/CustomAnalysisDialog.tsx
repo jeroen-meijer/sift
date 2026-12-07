@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { CustomAnalysisOpts } from "../../lib/ipc";
 import { Checkbox } from "../../ui/Checkbox";
@@ -6,27 +7,25 @@ import { BpmRangePicker } from "../BpmRangePicker";
 
 interface Props {
   count: number;
-  opts: CustomAnalysisOpts;
-  onOptsChange: (opts: CustomAnalysisOpts) => void;
   bpmMin: number;
   bpmMax: number;
-  onBpmRangeChange: (min: number, max: number) => void;
   onCancel: () => void;
-  onRun: () => void;
+  onRun: (opts: CustomAnalysisOpts) => void;
 }
 
 export function CustomAnalysisDialog({
   count,
-  opts,
-  onOptsChange,
   bpmMin,
   bpmMax,
-  onBpmRangeChange,
   onCancel,
   onRun,
 }: Props) {
   const { t } = useTranslation("settings");
   const { t: tc } = useTranslation("common");
+  const [opts, onOptsChange] = useState<CustomAnalysisOpts>({
+    rerun_bpm: true, rerun_key: true, rerun_type: true, overwrite_tags: false,
+  });
+  const [range, setRange] = useState<[number, number]>([bpmMin, bpmMax]);
 
   return (
     <Dialog width={492} label={t("analysis.custom.title")} onClose={onCancel}>
@@ -79,9 +78,9 @@ export function CustomAnalysisDialog({
       <div className="dialog-panel">
         <div className="dialog-panel-head">
           <span className="kicker">{t("analysis.bpmRange.short")}</span>
-          <span className="dialog-panel-note">{t("analysis.bpmRange.shared")}</span>
+          <span className="dialog-panel-note">{t("analysis.bpmRange.onlyThisRun")}</span>
         </div>
-        <BpmRangePicker min={bpmMin} max={bpmMax} onChange={onBpmRangeChange} withSlider />
+        <BpmRangePicker min={range[0]} max={range[1]} onChange={(min, max) => { setRange([min, max]); }} withSlider />
       </div>
 
       <div className="dialog-actions">
@@ -89,8 +88,8 @@ export function CustomAnalysisDialog({
         <DialogDismissButton className="btn btn-secondary">{tc("action.cancel")}</DialogDismissButton>
         <DialogActionButton
           className="btn btn-primary"
-          onClick={onRun}
-          disabled={count === 0}
+          onClick={() => { onRun({ ...opts, bpm_range: range }); }}
+          disabled={count === 0 || !Object.values(opts).some(Boolean)}
         >
           {t("analysis.custom.analyze", { count })}
         </DialogActionButton>

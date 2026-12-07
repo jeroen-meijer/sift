@@ -11,14 +11,14 @@ describe("columnGridTemplate", () => {
       ["name", "type", "bpm"],
       DEFAULT_COLUMN_WIDTHS,
     );
-    expect(template.startsWith("26px ")).toBe(true);
+    expect(template.startsWith("31px ")).toBe(true);
     expect(template).toContain(
       `minmax(${String(MIN_COLUMN_WIDTHS.name)}px, ${String(DEFAULT_COLUMN_WIDTHS.name)}fr)`,
     );
     expect(template).toContain(
       `minmax(${String(MIN_COLUMN_WIDTHS.type)}px, ${String(DEFAULT_COLUMN_WIDTHS.type)}fr)`,
     );
-    expect(template.endsWith(" 0px")).toBe(true);
+    expect(template.endsWith(" 34px")).toBe(true);
     expect(template.includes("1fr")).toBe(false);
   });
 

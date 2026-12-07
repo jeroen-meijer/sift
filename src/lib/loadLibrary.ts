@@ -23,8 +23,7 @@ export interface LibrarySink {
 }
 
 /**
- * Writes each stage into `sink` as it completes. On hard failure, the caller
- * should set empty stats so boot can still leave the loading gate.
+ * Writes each stage into `sink` as it completes.
  */
 export async function loadLibrary(sink: LibrarySink): Promise<void> {
   const t0 = performance.now();

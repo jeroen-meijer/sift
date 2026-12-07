@@ -36,6 +36,7 @@ pub fn tick(app: &AppHandle, done: u64, total: u64, sample_id: i64) {
     update(
         app,
         &AnalysisProgress {
+            completed: false,
             sample_id,
             done,
             remaining,
@@ -54,6 +55,7 @@ pub fn finish(app: &AppHandle, done: u64) {
     update(
         app,
         &AnalysisProgress {
+            completed: false,
             sample_id: 0,
             done,
             remaining: 0,

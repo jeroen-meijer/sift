@@ -10,7 +10,8 @@ export function OmniToggle({ on, label, onToggle }: Props) {
     <button
       type="button"
       className={`omni-toggle${on ? " on" : ""}`}
-      aria-pressed={on}
+      role="switch"
+      aria-checked={on}
       onClick={onToggle}
     >
       <span className="omni-toggle-track">

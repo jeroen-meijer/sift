@@ -549,6 +549,7 @@ fn frame_rms(chunk: &[f32]) -> f32 {
     reason = "IPC options payload: one independent flag per analysis step"
 )]
 pub struct CustomOpts {
+    pub bpm_range: Option<(f64, f64)>,
     #[serde(default)]
     pub overwrite_tags: bool,
     #[serde(default)]
@@ -572,6 +573,7 @@ pub struct AnalysisQueuePayload {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AnalysisProgress {
+    pub completed: bool,
     pub sample_id: i64,
     pub done: u64,
     pub remaining: u64,
@@ -1041,6 +1043,13 @@ fn load_creative_live(conn: &mut SqliteConnection, id: i64) -> AppResult<Option<
     ))
 }
 
+pub fn normalize_bpm_range(min: f64, max: f64) -> Option<(f64, f64)> {
+    if !min.is_finite() || !max.is_finite() || min >= max || min < 20.0 || max > 400.0 {
+        return None;
+    }
+    Some((min, max))
+}
+
 pub fn bpm_range_from_settings(conn: &mut SqliteConnection) -> AppResult<(f64, f64)> {
     let min = settings::get(conn, "bpm_range_min")?
         .and_then(|v| v.as_f64())
@@ -1143,6 +1152,7 @@ struct AnalysisJob {
 struct QueueProgress {
     /// Completed since the queue last went idle.
     done: u64,
+    failed: bool,
     pending: u64,
     in_flight: u64,
     /// Pending or running ids (dedupe; released when idle).
@@ -1241,10 +1251,17 @@ fn analysis_worker(
             job
         };
 
-        let bpm_range = db
-            .with_conn(bpm_range_from_settings)
-            .unwrap_or((70.0, 180.0));
-        let _ = analyze_sample(db, peaks_dir, job.sample_id, &job.mode, bpm_range);
+        let bpm_range = match &job.mode {
+            AnalyzeMode::Custom(opts) => opts
+                .bpm_range
+                .and_then(|(min, max)| normalize_bpm_range(min, max)),
+            AnalyzeMode::Normal => None,
+        }
+        .unwrap_or_else(|| {
+            db.with_conn(bpm_range_from_settings)
+                .unwrap_or((70.0, 180.0))
+        });
+        let failed = analyze_sample(db, peaks_dir, job.sample_id, &job.mode, bpm_range).is_err();
         // New BPM/key/type/tags and a peakfile: let the UI patch this row.
         app.state::<AppState>()
             .changes
@@ -1257,6 +1274,7 @@ fn analysis_worker(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         st.in_flight = st.in_flight.saturating_sub(1);
         st.done = st.done.saturating_add(1);
+        st.failed |= failed;
         st.active.remove(&job.sample_id);
         st.in_worker.remove(&job.sample_id);
         let remaining = st.remaining();
@@ -1273,6 +1291,7 @@ fn analysis_worker(
             work::update(
                 app,
                 &AnalysisProgress {
+                    completed: finished_idle && !st.failed,
                     sample_id: job.sample_id,
                     done,
                     remaining,
@@ -1288,6 +1307,7 @@ fn analysis_worker(
                 &format!("n={done}"),
             );
             st.done = 0;
+            st.failed = false;
             st.active.clear();
             st.in_worker.clear();
             st.last_emit = None;
@@ -1384,6 +1404,7 @@ fn enqueue_jobs(
     work::update(
         &app,
         &AnalysisProgress {
+            completed: false,
             sample_id: 0,
             done: st.done,
             remaining: st.remaining(),
@@ -1597,6 +1618,7 @@ mod tests {
     #[test]
     fn analysis_progress_payload_shape() {
         let p = AnalysisProgress {
+            completed: false,
             sample_id: 7,
             done: 3,
             remaining: 9,

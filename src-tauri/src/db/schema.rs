@@ -98,6 +98,7 @@ diesel::table! {
         parent_id -> Nullable<Integer>,
         color -> Nullable<Text>,
         created_at -> Text,
+        position -> Integer,
     }
 }
 

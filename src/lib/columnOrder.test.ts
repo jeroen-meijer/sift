@@ -20,8 +20,10 @@ describe("columnOrder", () => {
       "bpm",
       "key",
       "wave",
+      "duration",
       "date_added",
       "date_created",
+      "folder",
     ]);
   });
 
@@ -33,9 +35,11 @@ describe("columnOrder", () => {
       "bpm",
       "key",
       "wave",
+      "duration",
       "tags",
       "date_added",
       "date_created",
+      "folder",
     ]);
   });
 
@@ -53,12 +57,14 @@ describe("columnOrder", () => {
       "key",
       "wave",
       "source",
+      "duration",
       "date_added",
       "date_created",
+      "folder",
     ]);
     expect(
       visibleOrderedColumns(order, new Set(["source", "date_added", "date_created", "wave"])),
-    ).toEqual(["type", "name", "bpm", "key", "tags"]);
+    ).toEqual(["type", "name", "bpm", "key", "tags", "duration", "folder"]);
   });
 
   it("dropIndexFromClientX picks the slot from midpoints", () => {

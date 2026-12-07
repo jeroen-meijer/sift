@@ -1,4 +1,4 @@
-import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -10,8 +10,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { keys, matchesBinding } from "../lib/bindings";
 import {
+  EDGE_GAP,
   FLYOUT_WIDTH,
   flyoutsGoLeft,
   placeFlyout,
@@ -71,7 +73,7 @@ interface Props {
   panelOnly?: boolean;
 }
 
-/** The design's 256px context menu, clamped to stay inside the window. */
+/** A context menu clamped to stay inside the window. */
 export function Menu({
   x,
   y,
@@ -204,6 +206,7 @@ function RootMenu({
   const ref = useRef<HTMLDivElement>(null);
   const flyoutRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation("common");
   const closeTimer = useRef(0);
   const exitTimer = useRef(0);
   const [pos, setPos] = useState<Placement>({ left: x, top: y, maxHeight: 0 });
@@ -214,6 +217,7 @@ function RootMenu({
   const [mountedSub, setMountedSub] = useState<string | null>(initialOpen ?? null);
   const [leaving, setLeaving] = useState(false);
   const [flyoutsLeft, setFlyoutsLeft] = useState(false);
+  const [stacked, setStacked] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const didInitialFocus = useRef(false);
 
@@ -250,13 +254,19 @@ function RootMenu({
 
   const beginCloseFlyout = useCallback(() => {
     setOpenSub(null);
+    if (stacked) {
+      const trigger = triggerRef.current?.querySelector("button");
+      setMountedSub(null);
+      requestAnimationFrame(() => { trigger?.focus(); });
+      return;
+    }
     setLeaving(true);
     window.clearTimeout(exitTimer.current);
     exitTimer.current = window.setTimeout(() => {
       setMountedSub(null);
       setLeaving(false);
     }, motionMs("--motion-base"));
-  }, []);
+  }, [stacked]);
 
   const scheduleClose = useCallback(() => {
     cancelClose();
@@ -282,7 +292,9 @@ function RootMenu({
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const placement = placeMenu(x, y, ref.current?.offsetHeight ?? 0, viewport);
     setPos(placement);
-    setFlyoutsLeft(flyoutsGoLeft(placement.left, widestFlyout, viewport));
+    const goLeft = flyoutsGoLeft(placement.left, widestFlyout, viewport);
+    setFlyoutsLeft(goLeft);
+    setStacked(goLeft && placement.left - widestFlyout < EDGE_GAP);
   }, [x, y, entries, widestFlyout]);
 
   /*
@@ -298,15 +310,14 @@ function RootMenu({
       return;
     }
     const rect = trigger.getBoundingClientRect();
+    const size = { width: flyout.offsetWidth, height: flyout.offsetHeight };
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
     setFlyoutPos(
-      placeFlyout(
-        rect,
-        { width: flyout.offsetWidth, height: flyout.offsetHeight },
-        flyoutsLeft,
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
+      stacked
+        ? placeMenu(pos.left, pos.top, size.height, viewport, size.width)
+        : placeFlyout(rect, size, flyoutsLeft, viewport),
     );
-  }, [mountedSub, flyoutsLeft, pos, entries]);
+  }, [mountedSub, flyoutsLeft, pos, entries, stacked]);
 
   /* Focus the panel search when opened via keyboard (or click). */
   useEffect(() => {
@@ -333,7 +344,7 @@ function RootMenu({
       onSelect(id);
       if (!entries.some((entry) => entry.kind === "item" && entry.id === id && entry.checked != null)) onClose();
     },
-    [onClose, onSelect],
+    [entries, onClose, onSelect],
   );
 
   useEffect(() => {
@@ -407,6 +418,7 @@ function RootMenu({
           pick(entry.id);
         } else if (entry.kind === "submenu" || entry.kind === "panel") {
           openFlyout(entry.id);
+          if (entry.kind === "panel") requestAnimationFrame(() => { flyoutRef.current?.querySelector("input")?.focus(); });
         }
       }
     };
@@ -452,18 +464,23 @@ function RootMenu({
     return createPortal(
       <div
         ref={flyoutRef}
-        className={`menu menu-flyout${flyoutsLeft ? " left" : ""}${leaving ? " leaving" : ""}`}
+        className={`menu menu-flyout${stacked ? " menu-flyout-stacked" : flyoutsLeft ? " left" : ""}${leaving ? " leaving" : ""}`}
         role={isPanel ? "group" : "menu"}
         aria-label={entry.label}
         style={isPanel ? { width: entry.width, ...flyoutStyle } : flyoutStyle}
         onMouseEnter={() => {
           if (!leaving) cancelClose();
         }}
-        onMouseLeave={scheduleClose}
+        onMouseLeave={stacked ? undefined : scheduleClose}
         onPointerDown={(e) => {
           e.stopPropagation();
         }}
       >
+        {stacked ? (
+          <button type="button" className="menu-item" onClick={beginCloseFlyout}>
+            <CaretLeftIcon size={14} />{t("action.back")}
+          </button>
+        ) : null}
         {isPanel
           ? entry.content
           : entry.options.map((option, optionIndex) => (
@@ -495,7 +512,7 @@ function RootMenu({
       className="menu"
       role="menu"
       aria-label={label}
-      style={{ left: pos.left, top: pos.top, maxHeight: pos.maxHeight || undefined }}
+      style={{ left: pos.left, top: pos.top, maxHeight: pos.maxHeight || undefined, visibility: stacked && mountedSub ? "hidden" : undefined }}
       onPointerDown={(e) => {
         e.stopPropagation();
       }}
@@ -509,9 +526,11 @@ function RootMenu({
             className="menu-sub"
             ref={mountedSub === entry.id ? triggerRef : undefined}
             onMouseEnter={() => {
-              if (!entry.disabled) openFlyout(entry.id);
+              const at = actionable.findIndex((a) => a.index === index);
+              if (at >= 0) setHighlight(at);
+              if (!stacked && !entry.disabled) openFlyout(entry.id);
             }}
-            onMouseLeave={scheduleClose}
+            onMouseLeave={stacked ? undefined : scheduleClose}
           >
             <button
               type="button"

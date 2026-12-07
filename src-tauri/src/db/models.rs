@@ -90,6 +90,7 @@ pub struct Tag {
     pub parent_id: Option<i32>,
     pub color: Option<String>,
     pub created_at: String,
+    pub position: i32,
 }
 
 #[derive(Debug, Insertable)]

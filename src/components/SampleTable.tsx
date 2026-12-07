@@ -1,3 +1,4 @@
+import { minimumTableWidth } from "../lib/columnWidths";
 import { CheckIcon } from "@phosphor-icons/react";
 import { Menu } from "../ui/Menu";
 import { OPTIONAL_COLUMNS } from "../lib/omni";
@@ -8,7 +9,7 @@ import {
   CircleNotchIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import {
   clampColumnWidth,
@@ -43,6 +44,17 @@ import { assignSlots, emptySlots, type SlotState } from "../lib/rowSlots";
 import { useStableCallback } from "../lib/useStableCallback";
 import { SampleRowView, type SampleRowHandlers } from "./SampleRowView";
 
+const narrowTable = "(max-width: 555px)";
+function isNarrowTable(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia(narrowTable).matches;
+}
+function subscribeNarrowTable(notify: () => void): () => void {
+  if (typeof window.matchMedia !== "function") return () => undefined;
+  const match = window.matchMedia(narrowTable);
+  match.addEventListener("change", notify);
+  return () => { match.removeEventListener("change", notify); };
+}
+
 const ROW_HEIGHT = 35;
 /**
  * Extra rows above/below the viewport so a normal flick does not outrun the
@@ -74,6 +86,7 @@ interface Props {
   loading?: boolean;
   selectedIds: Set<number>;
   playingId: number | null;
+  previewPlaying: boolean;
   coloredWaveforms: boolean;
   hiddenColumns: Set<OptionalColumn>;
   onToggleColumn?: (column: OptionalColumn) => void;
@@ -97,6 +110,7 @@ interface Props {
   onColumnOrderChange: (order: TableColumn[]) => void;
   onOpenMenu: (x: number, y: number, sample: SampleRow) => void;
   onDragSelected: () => void;
+  onPlayRow?: (sample: SampleRow) => void;
   onScrubRow: (sample: SampleRow, fraction: number) => void;
 }
 
@@ -106,6 +120,7 @@ export const SampleTable = memo(function SampleTable({
   loading = false,
   selectedIds,
   playingId,
+  previewPlaying,
   coloredWaveforms,
   hiddenColumns,
   onToggleColumn,
@@ -127,6 +142,7 @@ export const SampleTable = memo(function SampleTable({
   onOpenMenu,
   onDragSelected,
   onScrubRow,
+  onPlayRow,
 }: Props) {
   const { t } = useTranslation("library");
   useRenderTiming("SampleTable");
@@ -158,7 +174,10 @@ export const SampleTable = memo(function SampleTable({
   const draftOrderRef = useRef<TableColumn[] | null>(null);
   draftOrderRef.current = draftOrder;
   const effectiveOrder = draftOrder ?? mergeColumnOrder(columnOrder);
-  const columns = visibleOrderedColumns(effectiveOrder, hiddenColumns);
+  const narrow = useSyncExternalStore(subscribeNarrowTable, isNarrowTable);
+  const columns = visibleOrderedColumns(effectiveOrder, hiddenColumns).filter((column) =>
+    !narrow || (column !== "bpm" && column !== "key"));
+  const minWidth = minimumTableWidth(columns);
   const showWaveforms = !hiddenColumns.has("wave");
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
@@ -341,6 +360,7 @@ export const SampleTable = memo(function SampleTable({
   const handleScrub = useStableCallback((sample: SampleRow, fraction: number) => {
     onScrubRow(sample, fraction);
   });
+  const handlePlay = useStableCallback((sample: SampleRow) => { onPlayRow?.(sample); });
   const rowHandlers = useMemo<SampleRowHandlers>(
     () => ({
       onSelect: handleSelect,
@@ -349,8 +369,9 @@ export const SampleTable = memo(function SampleTable({
       onDragStart: handleDragStart,
       onHover: handleHover,
       onScrub: handleScrub,
+      onPlay: handlePlay,
     }),
-    [handleSelect, handleToggleFavorite, handleOpenMenu, handleDragStart, handleHover, handleScrub],
+    [handleSelect, handleToggleFavorite, handleOpenMenu, handleDragStart, handleHover, handleScrub, handlePlay],
   );
 
   useLayoutEffect(() => {
@@ -476,6 +497,10 @@ export const SampleTable = memo(function SampleTable({
     switch (column) {
       case "name":
         return t("table.column.name");
+      case "duration":
+        return t("table.column.duration");
+      case "folder":
+        return t("table.column.folder");
       case "source":
         return t("table.column.source");
       case "type":
@@ -551,6 +576,7 @@ export const SampleTable = memo(function SampleTable({
 
   return (
     <div className="sample-table" ref={tableRef}>
+      <div className="sample-table-header-window">
       <div
         className="sample-table-header"
         ref={headerRef}
@@ -568,11 +594,12 @@ export const SampleTable = memo(function SampleTable({
           const rect = event.currentTarget.getBoundingClientRect();
           setColumnMenu({ x: rect.left + 12, y: rect.bottom });
         }}
-        style={{ gridTemplateColumns: template }}
+        style={{ gridTemplateColumns: template, minWidth }}
       >
         <span />
         {columns.map((column) => renderHeader(column))}
         <span aria-hidden />
+      </div>
       </div>
 
       {columnMenu && onToggleColumn ? (
@@ -591,13 +618,16 @@ export const SampleTable = memo(function SampleTable({
           }}
         />
       ) : null}
-      <div className="sample-table-body" ref={scrollRef} role="listbox" aria-multiselectable>
+      <div className="sample-table-body" ref={scrollRef} role="listbox" aria-multiselectable
+        onScroll={(event) => {
+          headerRef.current?.style.setProperty("transform", `translateX(-${String(event.currentTarget.scrollLeft)}px)`);
+        }}>
         {/* Row lines are the container's background, so an area the browser has
           * scrolled to before React renders its rows (fast flicks, scrollbar
           * yanks) looks like empty rows for a frame instead of a void. */}
         <div
           className={samples.length > 0 ? "sample-table-rows" : undefined}
-          style={{ height: virtualizer.getTotalSize(), position: "relative" }}
+          style={{ height: virtualizer.getTotalSize(), position: "relative", minWidth: samples.length > 0 ? minWidth : undefined }}
         >
           {virtualItems.map((virtual) => {
             const sample = samples[virtual.index];
@@ -610,8 +640,10 @@ export const SampleTable = memo(function SampleTable({
                 top={virtual.start}
                 template={template}
                 columns={columns}
+                narrow={narrow}
                 selected={selectedIds.has(sample.id)}
-                playing={playingId === sample.id}
+                playheadActive={playingId === sample.id}
+                playing={previewPlaying && playingId === sample.id}
                 colored={coloredWaveforms}
                 highlightText={highlightText}
                 bpmFilter={bpmFilter}

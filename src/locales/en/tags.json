@@ -1,12 +1,15 @@
 {
-  "title": "Tags",
+  "title": "Tag management",
   "list": {
     "new": {
-      "label": "New",
-      "pathPlaceholder": "New path, e.g. Drums/Rim"
+      "label": "New tag",
+      "pathPlaceholder": "New path, e.g. Drums/Rim",
+      "inside": "Add tag inside {{name}}"
     },
-    "filterPlaceholder": "Filter taxonomy…",
-    "footer": "{{total}} tags · {{top}} top-level"
+    "filterPlaceholder": "Find a tag",
+    "footer": "{{total}} tags · {{top}} top-level",
+    "toggleBranch": "Expand or collapse {{name}}",
+    "back": "Back to tags"
   },
   "editor": {
     "editing": "Editing tag",
@@ -20,12 +23,13 @@
     "parent": {
       "label": "Parent",
       "hint": "Moving a tag carries its children with it.",
-      "none": "No parent (top level)"
+      "none": "Top level",
+      "search": "Find a parent"
     },
     "color": {
       "label": "Color",
       "inheritFrom": "Inherit from {{parent}}",
-      "inheritNone": "No color",
+      "inheritNone": "Automatic",
       "preview": "Preview"
     },
     "delete": {
@@ -33,7 +37,14 @@
       "body_one": "{{count}} sample loses the tag. Files on disk are untouched.",
       "body_other": "{{count}} samples lose the tag. Files on disk are untouched.",
       "action": "Delete…"
-    }
+    },
+    "samples_one": "{{count}} sample",
+    "samples_other": "{{count}} samples",
+    "filterLibrary": "Filter library by tag",
+    "order": "Tag order",
+    "moveUp": "Move tag up",
+    "moveDown": "Move tag down",
+    "save": "Save"
   },
   "deleteDialog": {
     "cascade": {
@@ -49,5 +60,9 @@
     "filesUntouched": "Audio files are never modified.",
     "confirm_one": "Delete {{count}} tag",
     "confirm_other": "Delete {{count}} tags"
+  },
+  "discard": {
+    "title": "Discard tag changes?",
+    "action": "Discard changes"
   }
 }

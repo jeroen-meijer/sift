@@ -19,13 +19,8 @@ pub enum UndoAction {
         before: bool,
         after: bool,
     },
-    TagAdd {
-        sample_id: i64,
-        tag_id: i64,
-    },
-    TagRemove {
-        sample_id: i64,
-        tag_id: i64,
+    TagAssignments {
+        changes: Vec<tags::TagAssignmentChange>,
     },
     Bpm {
         id: i64,
@@ -122,13 +117,7 @@ impl UndoStack {
 fn apply_inverse(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<()> {
     match action {
         UndoAction::Favorite { id, before, .. } => samples::set_sample_favorite(conn, *id, *before),
-        UndoAction::TagAdd { sample_id, tag_id } => {
-            tags::remove_sample_tag(conn, *sample_id, *tag_id)
-        }
-        UndoAction::TagRemove { sample_id, tag_id } => {
-            let _ = tags::add_sample_tag(conn, *sample_id, *tag_id)?;
-            Ok(())
-        }
+        UndoAction::TagAssignments { changes } => tags::restore_tag_changes(conn, changes, false),
         UndoAction::Bpm {
             id,
             before,
@@ -153,13 +142,7 @@ fn apply_inverse(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<
 fn apply_forward(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<()> {
     match action {
         UndoAction::Favorite { id, after, .. } => samples::set_sample_favorite(conn, *id, *after),
-        UndoAction::TagAdd { sample_id, tag_id } => {
-            let _ = tags::add_sample_tag(conn, *sample_id, *tag_id)?;
-            Ok(())
-        }
-        UndoAction::TagRemove { sample_id, tag_id } => {
-            tags::remove_sample_tag(conn, *sample_id, *tag_id)
-        }
+        UndoAction::TagAssignments { changes } => tags::restore_tag_changes(conn, changes, true),
         UndoAction::Bpm {
             id,
             after,
@@ -272,5 +255,33 @@ mod tests {
         let tag_id = id_to_i64(tag_id);
         assert!(tags::add_sample_tag(&mut conn, sample_id, tag_id).unwrap());
         assert!(!tags::add_sample_tag(&mut conn, sample_id, tag_id).unwrap());
+    }
+
+    #[test]
+    fn batch_tags_roll_back_and_undo_as_one_edit() {
+        let mut conn = crate::db::test_conn();
+        let sample_id = seed_sample(&mut conn);
+        let tag = tags::create_tag(&mut conn, "Drums", None).unwrap();
+        let edit = tags::TagAssignmentEdit {
+            tag_id: tag.id,
+            included: true,
+        };
+        let invalid = tags::TagAssignmentEdit {
+            tag_id: i64::MAX,
+            included: true,
+        };
+        assert!(tags::edit_sample_tags(&mut conn, &[sample_id], &[edit.clone(), invalid]).is_err());
+        let changes =
+            tags::edit_sample_tags(&mut conn, &[sample_id], std::slice::from_ref(&edit)).unwrap();
+        assert_eq!(changes.len(), 1);
+        let mut stack = UndoStack::default();
+        stack.push(UndoAction::TagAssignments { changes });
+        stack.undo(&mut conn).unwrap();
+        stack.redo(&mut conn).unwrap();
+        assert!(
+            tags::edit_sample_tags(&mut conn, &[sample_id], &[edit])
+                .unwrap()
+                .is_empty()
+        );
     }
 }

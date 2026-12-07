@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
+import { DEFAULT_COLUMN_WIDTHS } from "../lib/columnWidths";
 import { DEFAULT_COLUMN_ORDER } from "../lib/columnOrder";
 import type { SampleRow } from "../lib/ipc";
 import { analysisStore } from "../lib/liveStores";
@@ -43,16 +44,7 @@ function sample(overrides: Partial<SampleRow> = {}): SampleRow {
 
 const noop = () => undefined;
 
-const defaultWidths = {
-  name: 220,
-  type: 58,
-  bpm: 46,
-  key: 54,
-  wave: 180,
-  tags: 210,
-  date_added: 110,
-  date_created: 110,
-};
+const defaultWidths = DEFAULT_COLUMN_WIDTHS;
 
 function renderTable(props: Partial<React.ComponentProps<typeof SampleTable>> = {}) {
   return render(
@@ -61,6 +53,7 @@ function renderTable(props: Partial<React.ComponentProps<typeof SampleTable>> = 
       indexedCount={4402}
       selectedIds={new Set()}
       playingId={null}
+      previewPlaying={false}
       coloredWaveforms
       hiddenColumns={new Set()}
       columnOrder={[...DEFAULT_COLUMN_ORDER]}
@@ -278,6 +271,7 @@ describe("SampleTable", () => {
         indexedCount={1}
         selectedIds={new Set()}
         playingId={null}
+        previewPlaying={false}
         coloredWaveforms
         hiddenColumns={new Set()}
         columnOrder={[...DEFAULT_COLUMN_ORDER]}
@@ -320,8 +314,8 @@ describe("SampleTable", () => {
   });
 
   it("marks the playing row", () => {
-    const { container } = renderTable({ playingId: 1 });
-    expect(container.querySelector(".sample-row .col.fav.playing")).not.toBeNull();
-    expect(container.querySelector(".sample-row .fav-play")).not.toBeNull();
+    const { container } = renderTable({ playingId: 1, previewPlaying: true });
+    expect(screen.getByRole("button", { name: /Pause kick_tight_90.wav/i })).toBeVisible();
+    expect(container.querySelector(".sample-row .fav-star")).not.toBeNull();
   });
 });

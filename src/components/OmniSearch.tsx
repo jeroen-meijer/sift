@@ -69,8 +69,9 @@ interface Props {
   tags: TagNode[];
   halfDouble: boolean;
   relativeKey: boolean;
-  onToggleHalfDouble: () => void;
-  onToggleRelativeKey: () => void;
+  onToggleHalfDouble: (draft: boolean) => void;
+  onToggleRelativeKey: (draft: boolean) => void;
+  onFinishOptions?: (commit: boolean) => void;
   favoritesOnly: boolean;
   onToggleFavoritesOnly: () => void;
   /** Samples for facet counts (other filters on, the open editor's dimension left out). */
@@ -91,6 +92,7 @@ export const OmniSearch = memo(function OmniSearch({
   relativeKey,
   onToggleHalfDouble,
   onToggleRelativeKey,
+  onFinishOptions,
   favoritesOnly,
   onToggleFavoritesOnly,
   facetBpms,
@@ -174,8 +176,9 @@ export const OmniSearch = memo(function OmniSearch({
     ) {
       setRecent(pushRecentFilter(s));
     }
+    onFinishOptions?.(true);
     closeSession(value);
-  }, [closeSession, value]);
+  }, [closeSession, onFinishOptions, value]);
 
   /** Open that chip's editor, or confirm if it is already open. */
   const toggleChipEditor = useCallback(
@@ -196,10 +199,11 @@ export const OmniSearch = memo(function OmniSearch({
       closeSession();
       return;
     }
+    onFinishOptions?.(false);
     const restored = session.snapshot;
     applyOmni(restored, { pending: null });
     closeSession(restored);
-  }, [applyOmni, closeSession, session]);
+  }, [applyOmni, closeSession, onFinishOptions, session]);
 
   const fireTrigger = useCallback(
     (kind: OmniTriggerKind, textWithout: string) => {
@@ -394,7 +398,7 @@ export const OmniSearch = memo(function OmniSearch({
           toggle={{
             label: t("omni.halfDouble"),
             on: halfDouble,
-            onToggle: onToggleHalfDouble,
+            onToggle: () => { onToggleHalfDouble(editor === "bpm"); },
           }}
           onSelect={() => {
             toggleChipEditor("bpm");
@@ -421,7 +425,7 @@ export const OmniSearch = memo(function OmniSearch({
             ? {
                 label: t("omni.relative"),
                 on: relativeKey,
-                onToggle: onToggleRelativeKey,
+                onToggle: () => { onToggleRelativeKey(editor === "key"); },
               }
             : undefined
         }
@@ -624,6 +628,7 @@ export const OmniSearch = memo(function OmniSearch({
             onClick={() => {
               const next = { ...EMPTY_OMNI, folder: value.folder };
               applyOmni(next, { pending: null });
+              onFinishOptions?.(false);
               closeSession(next);
             }}
           >
@@ -641,7 +646,7 @@ export const OmniSearch = memo(function OmniSearch({
               onChange={(next) => {
                 applyOmni({ ...value, bpmMin: next.min, bpmMax: next.max });
               }}
-              onToggleHalfDouble={onToggleHalfDouble}
+              onToggleHalfDouble={() => { onToggleHalfDouble(true); }}
               onConfirm={confirmEditor}
               onCancel={cancelEditor}
             />
@@ -656,7 +661,7 @@ export const OmniSearch = memo(function OmniSearch({
               onChange={(key: OmniKey | null) => {
                 applyOmni({ ...value, key });
               }}
-              onToggleRelative={onToggleRelativeKey}
+              onToggleRelative={() => { onToggleRelativeKey(true); }}
               onConfirm={confirmEditor}
               onCancel={cancelEditor}
             />

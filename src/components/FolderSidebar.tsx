@@ -26,6 +26,7 @@ import { FolderMenu, type FolderAction } from './FolderMenu';
 interface Props {
   folders: FolderNode[];
   fileCount: number;
+  waiting: number;
   /** Folder chip selection. `reveal` re-runs expand/scroll for the same path. */
   folderSelection: FolderSelection | null;
   onSelectFolder: (path: string | null) => void;
@@ -96,6 +97,7 @@ interface TreeAnim {
 export const FolderSidebar = memo(function FolderSidebar({
   folders,
   fileCount,
+  waiting,
   folderSelection,
   onSelectFolder,
   onSettings,
@@ -466,7 +468,7 @@ export const FolderSidebar = memo(function FolderSidebar({
         </div>
       </div>
 
-      <StatusBar fileCount={fileCount} />
+      <StatusBar fileCount={fileCount} waiting={waiting} />
       <div className='sidebar-footer'>
         <button type='button' className='sidebar-action' onClick={onManageTags}>
           <TagIcon size={16} />{t('sidebar.manageTags')}

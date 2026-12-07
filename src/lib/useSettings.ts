@@ -9,6 +9,7 @@ export interface SettingsStore {
   /** Update one key and persist it. Player-backed keys go through their own command. */
   set: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   loaded: boolean;
+  setAnalysisRange: (min: number, max: number) => void;
 }
 
 /** Commands that own a runtime object as well as the settings row. */
@@ -48,5 +49,10 @@ export function useSettings(): SettingsStore {
     void (via ? via(value) : ipc.setSetting(key, value)).catch(console.error);
   }, []);
 
-  return { settings, set, loaded };
+  const setAnalysisRange = useCallback((min: number, max: number) => {
+    setSettings((previous) => ({ ...previous, bpm_range_min: min, bpm_range_max: max }));
+    void ipc.setAnalysisRange(min, max).catch(console.error);
+  }, []);
+
+  return { settings, set, setAnalysisRange, loaded };
 }

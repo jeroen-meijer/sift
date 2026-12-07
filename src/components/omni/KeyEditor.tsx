@@ -51,7 +51,7 @@ export function KeyEditor({
   }, []);
 
   const parsed = value ?? parseOmniKey(raw);
-  const syntax = parsed ? `k:${serializeOmniKeyBody(parsed)}` : "k:";
+
   const relLabel = parsed ? relativeKeyLabel(parsed) : null;
 
   const setFrom = (pc: number, mode: KeyMode) => {
@@ -65,9 +65,8 @@ export function KeyEditor({
   const countFor = (pc: number) => rootCounts[pc] ?? 0;
 
   return (
-    <OmniEditorChrome keysHint={t("omni.editor.keyKeys")} syntax={syntax}>
+    <OmniEditorChrome title={t("omni.editor.keyTitle")} onConfirm={onConfirm} onCancel={onCancel}>
       <div className="omni-key-row">
-        <span className="omni-editor-label">{t("omni.chip.key")}</span>
         <input
           ref={inputRef}
           className="omni-key-input mono"

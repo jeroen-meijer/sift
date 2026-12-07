@@ -20,10 +20,10 @@ export function TypeEditor({ value, onChange, onConfirm, onCancel }: Props) {
   }, []);
 
   const selected: "loop" | "one-shot" = value === "one-shot" ? "one-shot" : "loop";
-  const syntax = `type:${selected}`;
+
 
   return (
-    <OmniEditorChrome keysHint={t("omni.editor.typeKeys")} syntax={syntax}>
+    <OmniEditorChrome title={t("omni.editor.typeTitle")} onConfirm={onConfirm} onCancel={onCancel}>
       <div
         ref={ref}
         className="omni-type-editor"

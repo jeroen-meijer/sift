@@ -1,15 +1,15 @@
-import { WarningCircleIcon } from "@phosphor-icons/react";
+import { PauseIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TableColumn } from "../lib/columnWidths";
-import { formatShortDate } from "../lib/format";
+import { formatShortDate, formatTime, splitFilename } from "../lib/format";
 import type { SampleRow } from "../lib/ipc";
 import { analysisStore } from "../lib/liveStores";
 import type { OmniKey } from "../lib/omni";
 import { bpmMatchBadge, keyMatchIsRelativeOnly } from "../lib/omniMatch";
 import { highlightRanges } from "../lib/searchHighlight";
 import { useStoreSelector } from "../lib/store";
-import { tagPalette } from "../lib/tagColors";
+import { TagPill } from "../ui/TagPill";
 import { RowPlayIcon, RowSpliceIcon, RowStarIcon } from "./RowIcons";
 import { RowWaveform } from "./RowWaveform";
 
@@ -29,14 +29,8 @@ function highlight(name: string, query: string): ReactNode {
   return <>{parts}</>;
 }
 
-/** Split `kick.wav` so the extension can sit in a quieter span. */
-function splitFilename(filename: string): { base: string; ext: string } {
-  const at = filename.lastIndexOf(".");
-  if (at <= 0 || at === filename.length - 1) return { base: filename, ext: "" };
-  return { base: filename.slice(0, at), ext: filename.slice(at) };
-}
-
 export interface SampleRowHandlers {
+  onPlay: (sample: SampleRow) => void;
   onSelect: (sample: SampleRow, e: React.MouseEvent) => void;
   onToggleFavorite: (id: number, favorite: boolean) => void;
   onOpenMenu: (sample: SampleRow, e: React.MouseEvent) => void;
@@ -52,8 +46,10 @@ interface Props {
   top: number;
   template: string;
   columns: readonly TableColumn[];
+  narrow: boolean;
   selected: boolean;
   playing: boolean;
+  playheadActive: boolean;
   colored: boolean;
   highlightText: string;
   bpmFilter?: { min: number | null; max: number | null; halfDouble: boolean } | undefined;
@@ -74,7 +70,9 @@ export const SampleRowView = memo(function SampleRowView({
   template,
   columns,
   selected,
+  narrow,
   playing,
+  playheadActive,
   colored,
   highlightText,
   bpmFilter,
@@ -109,13 +107,19 @@ export const SampleRowView = memo(function SampleRowView({
                 {t("statusBar.onlineOnly")}
               </span>
             ) : null}
-            <span className="name-text">
+            <span className="row-name-stack"><span className="name-text">
               {highlight(base, highlightText)}
               {ext ? <span className="name-ext">{ext}</span> : null}
+            </span>
+            {narrow ? <small>{[sample.parent_path.split(/[\\/]/).at(-1), sample.bpm != null ? `${String(Math.round(sample.bpm))} BPM` : null, sample.key_name].filter(Boolean).join(" · ")}</small> : null}
             </span>
           </div>
         );
       }
+      case "duration":
+        return <div key={column} className="col mono-cell" data-col={column}>{sample.duration_ms == null ? EM_DASH : formatTime(sample.duration_ms / 1000)}</div>;
+      case "folder":
+        return <div key={column} className="col" data-col={column} title={sample.parent_path}>{sample.parent_path.split(/[\\/]/).at(-1)}</div>;
       case "source":
         return (
           <div key={column} className="col source" data-col={column}>
@@ -176,7 +180,7 @@ export const SampleRowView = memo(function SampleRowView({
               analyzing={analyzing}
               selected={selected}
               colored={colored}
-              playing={playing}
+              playing={playheadActive}
               durationMs={sample.duration_ms ?? 0}
               width={waveWidth}
               onScrub={(fraction) => {
@@ -191,18 +195,7 @@ export const SampleRowView = memo(function SampleRowView({
             {analyzing ? (
               <span className="analyzing-label">{t("statusBar.analyzing")}</span>
             ) : (
-              sample.tags.map((tag) => {
-                const palette = tagPalette(tag.path, tag.color);
-                return (
-                  <span
-                    key={tag.id}
-                    className="tag-chip"
-                    style={{ background: palette.bg, color: palette.fg }}
-                  >
-                    {tag.path}
-                  </span>
-                );
-              })
+              sample.tags.map((tag) => <TagPill key={tag.id} path={tag.path} color={tag.color} />)
             )}
           </div>
         );
@@ -234,23 +227,18 @@ export const SampleRowView = memo(function SampleRowView({
         handlers.onOpenMenu(sample, e);
       }}
     >
-      <button
-        type="button"
-        className={`col fav${playing ? " playing" : ""}`}
-        tabIndex={-1}
-        aria-label={sample.favorite ? t("menu.unfavorite") : t("menu.favorite")}
-        aria-pressed={sample.favorite}
-        onClick={(e) => {
-          e.stopPropagation();
-          handlers.onToggleFavorite(sample.id, !sample.favorite);
-        }}
-      >
-        <RowPlayIcon size={11} className="fav-play" />
-        <RowStarIcon size={11} filled={sample.favorite} className="fav-star" />
+      <button type="button" className="col row-play" tabIndex={-1}
+        aria-label={t(playing ? "row.pause" : "row.play", { filename: sample.filename })}
+        disabled={sample.availability !== "local" || sample.missing}
+        onClick={(event) => { event.stopPropagation(); handlers.onPlay(sample); }}>
+        {playing ? <PauseIcon size={14} /> : <RowPlayIcon size={13} className="row-play-icon" />}
       </button>
-
       {columns.map((column) => renderCell(column))}
-      <span aria-hidden />
+      <button type="button" className="col fav" tabIndex={-1}
+        aria-label={sample.favorite ? t("menu.unfavorite") : t("menu.favorite")} aria-pressed={sample.favorite}
+        onClick={(event) => { event.stopPropagation(); handlers.onToggleFavorite(sample.id, !sample.favorite); }}>
+        <RowStarIcon size={14} filled={sample.favorite} className="fav-star" />
+      </button>
     </div>
   );
 });

@@ -10,9 +10,9 @@
     "allSamples": "All samples"
   },
   "firstLaunch": {
-    "title": "Point Sift at your samples",
-    "body": "Sift indexes folders on your disks and drives. It only reads and catalogues files, never moves, copies, or writes to them.",
-    "hint": "Indexing runs in the background. Use the folder tree to browse. Files that are Online only stay in the list (they are not Missing). Analysis runs on local files and builds waveforms as it goes."
+    "title": "Add a sample folder",
+    "body": "Browse and listen to the audio files in your folders.",
+    "chooseFolder": "Choose a folder…"
   },
   "table": {
     "columnSettings": "Columns",
@@ -25,7 +25,9 @@
       "waveform": "Waveform",
       "tags": "Tags",
       "dateAdded": "Date added",
-      "dateCreated": "Date created"
+      "dateCreated": "Date created",
+      "folder": "Folder",
+      "duration": "Time"
     },
     "resizeColumn": "Resize {{column}} column",
     "loading": "Loading samples…",
@@ -71,7 +73,8 @@
     "selectionStart": "Start",
     "selectionEnd": "End",
     "clearSelection": "Clear clip range",
-    "applySelection": "Apply"
+    "applySelection": "Apply",
+    "saveClip": "Save clip…"
   },
   "transport": {
     "snap": "Snap",
@@ -89,7 +92,9 @@
       "freeTime": "free time",
       "zeroCross": "zero-crossing"
     },
-    "autoPreview": "Auto-preview"
+    "autoPreview": "Auto-preview",
+    "outputDevice": "Preview output",
+    "snapZeroCrossing": "Zero crossing"
   },
   "waveform": {
     "label": "Waveform",
@@ -165,16 +170,20 @@
     "title": "Add or remove tags",
     "body_one": "Ticked tags are on the selected sample.",
     "body_other": "Ticked tags are on every one of the {{count}} selected samples.",
-    "filterPlaceholder": "Filter taxonomy…"
+    "filterPlaceholder": "Filter taxonomy…",
+    "apply": "Apply"
   },
   "results": {
     "samples_one": "{{count}} sample",
     "samples_other": "{{count}} samples",
     "matches_one": "{{count}} match",
-    "matches_other": "{{count}} matches"
+    "matches_other": "{{count}} matches",
+    "reviewFiles": "Review new files"
   },
   "inspector": {
     "title": "Sample details",
+    "mono": "Mono",
+    "stereo": "Stereo",
     "unknown": "Unknown",
     "format": "Format",
     "duration": "Duration",
@@ -189,5 +198,9 @@
     "key": "Key",
     "tags": "Tags",
     "favorite": "Favorite sample"
+  },
+  "boot": {
+    "error": "Could not open the library",
+    "retry": "Retry"
   }
 }

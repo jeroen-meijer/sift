@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keys, matchesBinding } from "../lib/bindings";
 import {
-  ipc,
+  ipc, parseInvokeError, showAppError,
   type AnalysisProgress,
   type DbStats,
   type FolderNode,
@@ -32,6 +32,7 @@ import { LibraryRecoveryDialog } from "./dialogs/LibraryRecoveryDialog";
 import { OverlapFolderDialog } from "./dialogs/OverlapFolderDialog";
 import { UpdateAvailableDialog } from "./dialogs/UpdateAvailableDialog";
 import { useAppUpdate } from "../lib/useAppUpdate";
+import { isDialogOpen } from "../ui/dialogStack";
 import "../styles/base.css";
 import "../ui/ui.css";
 import "./shell.css";
@@ -60,11 +61,13 @@ const EMPTY_STATS: DbStats = {
 
 export function App() {
   const { t: tl } = useTranslation("library");
-  const { settings, set: setSetting, loaded } = useSettings();
+  const { settings, set: setSetting, setAnalysisRange, loaded } = useSettings();
 
+  const [tagFilterRequest, setTagFilterRequest] = useState<{ path: string } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [view, setView] = useState<View>("library");
   /** null until the first db_stats round-trip. Not the same as zero roots. */
+  const [bootFailed, setBootFailed] = useState(false);
   const [stats, setStats] = useState<DbStats | null>(null);
   const [folders, setFolders] = useState<FolderNode[]>([]);
   const [tags, setTags] = useState<TagNode[]>([]);
@@ -72,6 +75,7 @@ export function App() {
   const [refreshToken, setRefreshToken] = useState(0);
 
   const [askPaths, setAskPaths] = useState<string[]>([]);
+  const [askVisible, setAskVisible] = useState(true);
   const [recoveryDismissed, setRecoveryDismissed] = useState(false);
   const [overlap, setOverlap] = useState<{
     reason: "nested" | "containsExisting";
@@ -81,6 +85,18 @@ export function App() {
 
   const mode = shellMode(loaded, stats);
   const updater = useAppUpdate(mode !== "boot");
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const dismissInspector = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !matchesBinding(event, keys.dismiss) || !window.matchMedia("(max-width: 555px)").matches || isDialogOpen()) return;
+      if (document.querySelector(".menu, .popover, .omni-editor-anchor, .suggest-menu")) return;
+      event.preventDefault();
+      setInspectorOpen(false);
+      document.querySelector<HTMLElement>(".titlebar-inspector")?.focus();
+    };
+    window.addEventListener("keydown", dismissInspector);
+    return () => { window.removeEventListener("keydown", dismissInspector); };
+  }, [inspectorOpen]);
 
   useLayoutEffect(() => {
     if (!loaded) return;
@@ -90,10 +106,10 @@ export function App() {
 
   /* Window starts hidden (tauri.conf visible:false). Show after shellMode leaves boot. */
   useLayoutEffect(() => {
-    if (mode === "boot") return;
+    if (mode === "boot" && !(loaded && bootFailed)) return;
     bootMark("fe.ready", `mode=${mode}`);
     void revealMainWindow();
-  }, [mode]);
+  }, [mode, loaded, bootFailed]);
 
   useEffect(() => {
     void warmProfile();
@@ -101,13 +117,12 @@ export function App() {
 
   const refreshLibrary = useCallback(() => {
     void loadLibrary({
-      setStats,
+      setStats: (next) => { setStats(next); setBootFailed(false); },
       setFolders,
       setTags,
     }).catch((err: unknown) => {
-      console.error(err);
-      /* Still leave boot so a failed load can show first-run or last known stats. */
-      setStats((prev) => prev ?? EMPTY_STATS);
+      showAppError(parseInvokeError(err));
+      setBootFailed(true);
       bootMark("fe.library_refresh_failed", "");
     });
   }, []);
@@ -166,26 +181,41 @@ export function App() {
     /* Progress arrives several times a second; the bar needs at most 2 updates a second. */
     let pendingProgress: AnalysisProgress | null = null;
     let progressTimer: ReturnType<typeof setTimeout> | undefined;
+    let completionTimer: ReturnType<typeof setTimeout> | undefined;
     const applyProgress = (payload: AnalysisProgress) => {
       analysisStore.set({
-        bar: payload.remaining === 0 ? null : { done: payload.done, total: payload.total },
+        bar: payload.remaining === 0 && !payload.completed
+          ? null : { done: payload.done, total: payload.total, completed: payload.completed ?? false },
         activeIds: payload.remaining === 0 ? new Set() : new Set(payload.active_ids),
       });
     };
 
     trackListen(
       listen<{ total: number }>("analysis-queue", ({ payload }) => {
+        if (progressTimer) clearTimeout(progressTimer);
+        if (completionTimer) clearTimeout(completionTimer);
+        progressTimer = undefined;
+        completionTimer = undefined;
+        pendingProgress = null;
         analysisStore.set({ bar: { done: 0, total: payload.total }, activeIds: new Set() });
       }),
     );
 
     trackListen(
       listen<AnalysisProgress>("analysis-progress", ({ payload }) => {
+        if (completionTimer) clearTimeout(completionTimer);
+        completionTimer = undefined;
         if (payload.remaining === 0) {
           if (progressTimer) clearTimeout(progressTimer);
           progressTimer = undefined;
           pendingProgress = null;
           applyProgress(payload);
+          if (payload.completed) {
+            completionTimer = setTimeout(() => {
+              analysisStore.set({ bar: null, activeIds: new Set() });
+              completionTimer = undefined;
+            }, 1800);
+          }
           return;
         }
         pendingProgress = payload;
@@ -216,6 +246,7 @@ export function App() {
     trackListen(
       listen<{ paths: string[] }>("ask-index", ({ payload }) => {
         setAskPaths((prev) => [...new Set([...prev, ...payload.paths])]);
+        setAskVisible(true);
       }),
     );
 
@@ -224,14 +255,10 @@ export function App() {
       if (bumpTimer) clearTimeout(bumpTimer);
       if (statsTimer) clearTimeout(statsTimer);
       if (progressTimer) clearTimeout(progressTimer);
+      if (completionTimer) clearTimeout(completionTimer);
       for (const off of unlisteners) off();
     };
   }, [refreshLibrary]);
-
-  const onAnalysisStart = useCallback(() => {
-    const cur = analysisStore.get();
-    if (!cur.bar) analysisStore.set({ bar: { done: 0, total: 1 }, activeIds: cur.activeIds });
-  }, []);
 
   const addRoot = useCallback(() => {
     void open({ directory: true, multiple: false, title: tl("sidebar.addRoot") })
@@ -289,16 +316,14 @@ export function App() {
         }}
       />
 
-      {mode === "empty" ? (
-        <>
-          <FirstLaunch
-            onAddFolder={addRoot}
-            onPreferences={() => {
-              setView("settings");
-            }}
-          />
-        </>
+      {mode === "boot" && bootFailed && loaded ? (
+        <main className="library-load-error">
+          <h1>{tl("boot.error")}</h1>
+          <button type="button" className="btn btn-primary" onClick={refreshLibrary}>{tl("boot.retry")}</button>
+        </main>
       ) : null}
+
+      {mode === "empty" ? <FirstLaunch onAddFolder={addRoot} /> : null}
 
       {mode === "library" ? (
         <LibraryView
@@ -310,11 +335,14 @@ export function App() {
           refreshToken={refreshToken}
           onRefreshLibrary={refreshLibrary}
           onAddRoot={addRoot}
+          waitingFiles={askPaths.length}
+          onReviewFiles={() => { setAskVisible(true); }}
           onManageTags={() => {
             setView("tags");
           }}
-          onAnalysisStart={onAnalysisStart}
           inspectorOpen={inspectorOpen}
+          tagFilterRequest={tagFilterRequest}
+          outputDevices={outputDevices}
           onSettings={() => { setView("settings"); }}
         />
       ) : null}
@@ -325,6 +353,7 @@ export function App() {
           onChange={setSetting}
           outputDevices={outputDevices}
           updater={updater}
+          onAnalysisRangeChange={setAnalysisRange}
           stats={liveStats}
           onClose={() => {
             setView("library");
@@ -355,6 +384,10 @@ export function App() {
       {view === "tags" ? (
         <TagManagerView
           tags={tags}
+          onFilter={(path) => {
+            setTagFilterRequest({ path });
+            setView("library");
+          }}
           onRefresh={() => {
             refreshLibrary();
             setRefreshToken((n) => n + 1);
@@ -365,12 +398,12 @@ export function App() {
         />
       ) : null}
 
-      {askGroups.length > 0 ? (
+      {askVisible && askGroups.length > 0 ? (
         <AskIndexToast
           groups={askGroups}
           onRespond={respondAsk}
           onDismiss={() => {
-            setAskPaths([]);
+            setAskVisible(false);
           }}
         />
       ) : null}

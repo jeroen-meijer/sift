@@ -11,6 +11,7 @@ use crate::audio::player::{OutputDeviceInfo, SamplePlayType};
 use crate::audio::{decode_cache, jit};
 use crate::db::settings;
 use crate::error::{AppError, AppResult};
+use crate::fs_ready;
 use crate::indexer::{self, IndexProgress};
 use crate::library::{self, AddRootOutcome, FolderNode, RootDto};
 use crate::samples::{self, Query as SampleQuery, SampleDto};
@@ -98,6 +99,22 @@ pub async fn set_setting(app: AppHandle, key: String, value: Value) -> AppResult
                 });
         }
         Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_analysis_range(app: AppHandle, min: f64, max: f64) -> AppResult<()> {
+    use diesel::Connection;
+    off_main(app, move |state| {
+        let (min, max) = crate::analyze::normalize_bpm_range(min, max)
+            .ok_or_else(|| AppError::msg("invalid BPM range"))?;
+        state.db.with_conn(|conn| {
+            conn.transaction(|conn| {
+                settings::set(conn, "bpm_range_min", &json!(min))?;
+                settings::set(conn, "bpm_range_max", &json!(max))
+            })
+        })
     })
     .await
 }
@@ -574,8 +591,9 @@ pub async fn respond_ask_index(app: AppHandle, paths: Vec<String>, index: bool) 
             let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
             let total = u64::try_from(path_bufs.len()).unwrap_or(u64::MAX);
             crate::analyze::work::start(&app, total);
-            let n = indexer::index_paths(&state.db, &path_bufs)?;
-            crate::analyze::work::finish(&app, n);
+            let indexed = indexer::index_paths(&state.db, &path_bufs);
+            crate::analyze::work::finish(&app, indexed.as_ref().copied().unwrap_or_default());
+            let n = indexed?;
             if n > 0 {
                 state.changes.push(&app, "ask-index", true, &[]);
                 crate::analyze::enqueue_unanalyzed(
@@ -986,29 +1004,9 @@ pub async fn create_tag(app: AppHandle, path: String, color: Option<String>) -> 
 }
 
 #[tauri::command]
-pub async fn rename_tag(app: AppHandle, id: i64, name: String) -> AppResult<()> {
+pub async fn update_tag(app: AppHandle, id: i64, edit: tags::TagEdit) -> AppResult<()> {
     off_main(app, move |state| {
-        state.db.with_conn(|conn| tags::rename_tag(conn, id, &name))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn move_tag(app: AppHandle, id: i64, new_parent_id: Option<i64>) -> AppResult<()> {
-    off_main(app, move |state| {
-        state
-            .db
-            .with_conn(|conn| tags::move_tag(conn, id, new_parent_id))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn set_tag_color(app: AppHandle, id: i64, color: Option<String>) -> AppResult<()> {
-    off_main(app, move |state| {
-        state
-            .db
-            .with_conn(|conn| tags::set_tag_color(conn, id, color.as_deref()))
+        state.db.with_conn(|conn| tags::update_tag(conn, id, &edit))
     })
     .await
 }
@@ -1024,48 +1022,22 @@ pub async fn delete_tag(app: AppHandle, id: i64, cascade: bool) -> AppResult<()>
 }
 
 #[tauri::command]
-pub async fn set_sample_tags(app: AppHandle, sample_id: i64, tag_ids: Vec<i64>) -> AppResult<()> {
-    off_main(app, move |state| {
-        state
-            .db
-            .with_conn(|conn| tags::set_sample_tags(conn, sample_id, &tag_ids))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn add_sample_tag(app: AppHandle, sample_id: i64, tag_id: i64) -> AppResult<()> {
+pub async fn edit_sample_tags(
+    app: AppHandle,
+    sample_ids: Vec<i64>,
+    edits: Vec<tags::TagAssignmentEdit>,
+) -> AppResult<()> {
     off_main(app, move |state| {
         let mut undo = state
             .undo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let inserted = state
+        let changes = state
             .db
-            .with_conn(|conn| tags::add_sample_tag(conn, sample_id, tag_id))?;
-        if inserted {
-            undo.push(UndoAction::TagAdd { sample_id, tag_id });
+            .with_conn(|conn| tags::edit_sample_tags(conn, &sample_ids, &edits))?;
+        if !changes.is_empty() {
+            undo.push(UndoAction::TagAssignments { changes });
         }
-        drop(undo);
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn remove_sample_tag(app: AppHandle, sample_id: i64, tag_id: i64) -> AppResult<()> {
-    off_main(app, move |state| {
-        // Hold the undo lock for the whole read, write and push so two quick
-        // edits cannot interleave now that commands run concurrently.
-        // Lock order everywhere: undo, then DB.
-        let mut undo = state
-            .undo
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state
-            .db
-            .with_conn(|conn| tags::remove_sample_tag(conn, sample_id, tag_id))?;
-        undo.push(UndoAction::TagRemove { sample_id, tag_id });
         drop(undo);
         Ok(())
     })
@@ -1091,6 +1063,34 @@ pub async fn render_jit_clip(
             jit::allocate_clip_path(&state.clips_dir(), &sample.filename, start_secs, end_secs);
         jit::render_clip(Path::new(&sample.path), start_secs, end_secs, &out)?;
         Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_sample_clip(
+    app: AppHandle,
+    sample_id: i64,
+    start_secs: f64,
+    end_secs: f64,
+    destination: String,
+) -> AppResult<()> {
+    off_main(app, move |state| {
+        let sample = state
+            .db
+            .with_conn(|conn| samples::get_sample(conn, sample_id))?
+            .ok_or_else(|| AppError::msg("sample not found"))?;
+        if sample.missing
+            || fs_ready::classify_path(Path::new(&sample.path)) != fs_ready::Availability::Local
+        {
+            return Err(AppError::msg("sample audio is not available locally"));
+        }
+        jit::save_clip(
+            Path::new(&sample.path),
+            start_secs,
+            end_secs,
+            Path::new(&destination),
+        )
     })
     .await
 }

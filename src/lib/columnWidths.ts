@@ -11,16 +11,19 @@ export type ResizableColumn = Exclude<TableColumn, "source">;
 
 export type ColumnWidths = Record<ResizableColumn, number>;
 
-export const FAV_COLUMN_WIDTH = 26;
+export const PLAY_COLUMN_WIDTH = 31;
+export const FAV_COLUMN_WIDTH = 34;
 /** Fixed track for the Source column (header + Splice icon). */
 export const SOURCE_COLUMN_WIDTH = 54;
 
 export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = {
-  name: 220,
+  name: 720,
+  folder: 135,
+  duration: 70,
   type: 58,
   bpm: 46,
   key: 54,
-  wave: 180,
+  wave: 126,
   tags: 210,
   date_added: 110,
   date_created: 110,
@@ -28,6 +31,8 @@ export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = {
 
 export const MIN_COLUMN_WIDTHS: ColumnWidths = {
   name: 120,
+  folder: 90,
+  duration: 62,
   type: 44,
   bpm: 40,
   key: 44,
@@ -67,7 +72,7 @@ export function columnGridTemplate(
   columns: readonly TableColumn[],
   widths: ColumnWidths,
 ): string {
-  const parts = [`${String(FAV_COLUMN_WIDTH)}px`];
+  const parts = [`${String(PLAY_COLUMN_WIDTH)}px`];
   for (const column of columns) {
     if (column === "source") {
       parts.push(`${String(SOURCE_COLUMN_WIDTH)}px`);
@@ -77,7 +82,12 @@ export function columnGridTemplate(
     const weight = Math.max(1, widths[column]);
     parts.push(`minmax(${String(min)}px, ${String(weight)}fr)`);
   }
-  /* Trailing gutter cell stays zero-width; free space goes to the fr columns. */
-  parts.push("0px");
+  parts.push(`${String(FAV_COLUMN_WIDTH)}px`);
   return parts.join(" ");
+}
+
+
+export function minimumTableWidth(columns: readonly TableColumn[]): number {
+  return PLAY_COLUMN_WIDTH + FAV_COLUMN_WIDTH + (columns.length + 1) * 6 + 12
+    + columns.reduce((width, column) => width + (column === "source" ? SOURCE_COLUMN_WIDTH : MIN_COLUMN_WIDTHS[column]), 0);
 }

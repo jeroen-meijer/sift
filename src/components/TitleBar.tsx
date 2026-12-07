@@ -176,7 +176,7 @@ export function TitleBar({ onSettings, onTags, onAddFolder, inLibrary, inspector
     >
       {!windowsChrome ? <div className="titlebar-spacer" aria-hidden data-tauri-drag-region /> : null}
       <div className="titlebar-title" data-tauri-drag-region><WaveformIcon size={16} aria-hidden />{t("appName")}</div>
-      <button type="button" className="titlebar-settings btn btn-ghost" onClick={onSettings}>
+      <button type="button" className="titlebar-settings btn" onClick={onSettings}>
         <GearIcon size={16} />{t("chrome.settings")}
       </button>
       <div className="titlebar-actions">
@@ -191,7 +191,7 @@ export function TitleBar({ onSettings, onTags, onAddFolder, inLibrary, inspector
               }}>
               <DotsThreeIcon size={18} />
             </button>
-            <button type="button" className={`titlebar-view btn btn-ghost${fullSize ? " on" : ""}`}
+            <button type="button" className={`titlebar-view btn${fullSize ? " on" : ""}`}
               disabled={resizing} onClick={() => { void switchSize(); }}>
               {fullSize ? <ArrowsOutIcon size={15} /> : <ArrowsInIcon size={15} />}{viewLabel}
             </button>

@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use diesel::dsl::count_star;
+
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::db::escape_like;
 use crate::db::models::{NewTag, SampleTag, Tag, TagReject};
@@ -33,6 +34,7 @@ struct TagRow {
     parent_id: Option<i64>,
     color: Option<String>,
     sample_count: i64,
+    position: i32,
 }
 
 fn build_tree(
@@ -40,7 +42,7 @@ fn build_tree(
     parent: Option<i64>,
 ) -> Vec<TagNode> {
     let mut kids = by_parent.remove(&parent).unwrap_or_default();
-    kids.sort_by_key(|row| row.path.to_lowercase());
+    kids.sort_by_key(|row| (row.position, row.path.to_lowercase(), row.id));
     kids.into_iter()
         .map(|row| {
             let id = row.id;
@@ -63,12 +65,21 @@ pub fn list_tags(conn: &mut SqliteConnection) -> AppResult<Vec<TagNode>> {
         .order(tags_dsl::path.asc())
         .load(conn)?;
 
-    let counts: HashMap<i32, i64> = sample_tags_dsl::sample_tags
-        .group_by(sample_tags_dsl::tag_id)
-        .select((sample_tags_dsl::tag_id, count_star()))
-        .load::<(i32, i64)>(conn)?
-        .into_iter()
-        .collect();
+    let parents: HashMap<i32, Option<i32>> =
+        tags.iter().map(|tag| (tag.id, tag.parent_id)).collect();
+    let mut samples_by_branch: HashMap<i32, HashSet<i32>> = HashMap::new();
+    let assignments: Vec<(i32, i32)> = sample_tags_dsl::sample_tags
+        .select((sample_tags_dsl::tag_id, sample_tags_dsl::sample_id))
+        .load(conn)?;
+    for (tag_id, sample_id) in assignments {
+        let mut current = Some(tag_id);
+        while let Some(id) = current {
+            if !samples_by_branch.entry(id).or_default().insert(sample_id) {
+                break;
+            }
+            current = parents.get(&id).copied().flatten();
+        }
+    }
 
     let mut rows = Vec::with_capacity(tags.len());
     for tag in tags {
@@ -78,7 +89,11 @@ pub fn list_tags(conn: &mut SqliteConnection) -> AppResult<Vec<TagNode>> {
             name: tag.name,
             parent_id: tag.parent_id.map(id_to_i64),
             color: tag.color,
-            sample_count: counts.get(&tag.id).copied().unwrap_or(0),
+            sample_count: samples_by_branch
+                .get(&tag.id)
+                .and_then(|samples| i64::try_from(samples.len()).ok())
+                .unwrap_or(0),
+            position: tag.position,
         });
     }
 
@@ -133,108 +148,80 @@ pub fn create_tag(
     })
 }
 
-pub fn rename_tag(conn: &mut SqliteConnection, id: i64, name: &str) -> AppResult<()> {
-    conn.transaction(|conn| rename_tag_inner(conn, id, name))
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagEdit {
+    pub name: String,
+    pub parent_id: Option<i64>,
+    pub color: Option<String>,
+    pub position: Option<usize>,
 }
 
-fn rename_tag_inner(conn: &mut SqliteConnection, id: i64, name: &str) -> AppResult<()> {
-    let name = name.trim();
-    if name.is_empty() || name.contains('/') {
-        return Err(AppError::msg("invalid tag name"));
-    }
-    let id = id_from_i64(id)?;
-    let (old_path, parent_id): (String, Option<i32>) = tags_dsl::tags
-        .find(id)
-        .select((tags_dsl::path, tags_dsl::parent_id))
-        .first(conn)
-        .optional()?
-        .ok_or_else(|| AppError::msg("tag not found"))?;
-
-    let new_path = match parent_id {
-        Some(pid) => {
+pub fn update_tag(conn: &mut SqliteConnection, id: i64, edit: &TagEdit) -> AppResult<()> {
+    conn.transaction(|conn| {
+        let name = edit.name.trim();
+        if name.is_empty() || name.contains('/') {
+            return Err(AppError::msg("invalid tag name"));
+        }
+        let id = id_from_i64(id)?;
+        let tag = tags_dsl::tags
+            .find(id)
+            .select(Tag::as_select())
+            .first(conn)?;
+        let parent_id = edit.parent_id.map(id_from_i64).transpose()?;
+        let path = if let Some(parent) = parent_id {
             let parent_path: String = tags_dsl::tags
-                .find(pid)
+                .find(parent)
                 .select(tags_dsl::path)
                 .first(conn)?;
+            if parent == id || parent_path.starts_with(&format!("{}/", tag.path)) {
+                return Err(AppError::msg("cannot move tag under its own branch"));
+            }
             format!("{parent_path}/{name}")
+        } else {
+            name.to_string()
+        };
+
+        if path != tag.path {
+            rewrite_paths(conn, &tag.path, &path)?;
         }
-        None => name.to_string(),
-    };
 
-    if new_path == old_path {
-        diesel::update(tags_dsl::tags.find(id))
-            .set(tags_dsl::name.eq(name))
-            .execute(conn)?;
-        return Ok(());
-    }
-
-    rewrite_paths(conn, &old_path, &new_path)?;
-    diesel::update(tags_dsl::tags.find(id))
-        .set((tags_dsl::name.eq(name), tags_dsl::path.eq(new_path)))
-        .execute(conn)?;
-    Ok(())
-}
-
-pub fn move_tag(conn: &mut SqliteConnection, id: i64, new_parent_id: Option<i64>) -> AppResult<()> {
-    conn.transaction(|conn| move_tag_inner(conn, id, new_parent_id))
-}
-
-fn move_tag_inner(
-    conn: &mut SqliteConnection,
-    id: i64,
-    new_parent_id: Option<i64>,
-) -> AppResult<()> {
-    let id = id_from_i64(id)?;
-    let (old_path, name, old_parent): (String, String, Option<i32>) = tags_dsl::tags
-        .find(id)
-        .select((tags_dsl::path, tags_dsl::name, tags_dsl::parent_id))
-        .first(conn)
-        .optional()?
-        .ok_or_else(|| AppError::msg("tag not found"))?;
-
-    let new_parent_i32 = new_parent_id.map(id_from_i64).transpose()?;
-    if old_parent == new_parent_i32 {
-        return Ok(());
-    }
-
-    if let Some(pid) = new_parent_i32 {
-        if pid == id {
-            return Err(AppError::msg("cannot move tag under itself"));
-        }
-        let parent_path: String = tags_dsl::tags
-            .find(pid)
-            .select(tags_dsl::path)
-            .first(conn)
-            .optional()?
-            .ok_or_else(|| AppError::msg("parent tag not found"))?;
-        if parent_path == old_path || parent_path.starts_with(&format!("{old_path}/")) {
-            return Err(AppError::msg("cannot move tag under a descendant"));
-        }
-        let new_path = format!("{parent_path}/{name}");
-        rewrite_paths(conn, &old_path, &new_path)?;
         diesel::update(tags_dsl::tags.find(id))
             .set((
-                tags_dsl::parent_id.eq(Some(pid)),
-                tags_dsl::path.eq(new_path),
+                tags_dsl::name.eq(name),
+                tags_dsl::path.eq(path),
+                tags_dsl::parent_id.eq(parent_id),
+                tags_dsl::color.eq(edit.color.as_deref()),
             ))
             .execute(conn)?;
-    } else {
-        rewrite_paths(conn, &old_path, &name)?;
-        diesel::update(tags_dsl::tags.find(id))
-            .set((tags_dsl::parent_id.eq(None::<i32>), tags_dsl::path.eq(name)))
-            .execute(conn)?;
-    }
-    Ok(())
-}
 
-pub fn set_tag_color(conn: &mut SqliteConnection, id: i64, color: Option<&str>) -> AppResult<()> {
-    let n = diesel::update(tags_dsl::tags.find(id_from_i64(id)?))
-        .set(tags_dsl::color.eq(color))
-        .execute(conn)?;
-    if n == 0 {
-        return Err(AppError::msg("tag not found"));
-    }
-    Ok(())
+        if edit.position.is_some() || tag.parent_id != parent_id {
+            let mut query = tags_dsl::tags.filter(tags_dsl::id.ne(id)).into_boxed();
+            if let Some(parent) = parent_id {
+                query = query.filter(tags_dsl::parent_id.eq(parent));
+            } else {
+                query = query.filter(tags_dsl::parent_id.is_null());
+            }
+            let mut order: Vec<i32> = query
+                .order((
+                    tags_dsl::position.asc(),
+                    tags_dsl::path.asc(),
+                    tags_dsl::id.asc(),
+                ))
+                .select(tags_dsl::id)
+                .load(conn)?;
+            let index = edit.position.unwrap_or(order.len()).min(order.len());
+            order.insert(index, id);
+            for (position, sibling) in order.into_iter().enumerate() {
+                let position =
+                    i32::try_from(position).map_err(|_| AppError::msg("too many sibling tags"))?;
+                diesel::update(tags_dsl::tags.find(sibling))
+                    .set(tags_dsl::position.eq(position))
+                    .execute(conn)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub fn delete_tag(conn: &mut SqliteConnection, id: i64, cascade: bool) -> AppResult<()> {
@@ -269,41 +256,112 @@ pub fn delete_tag(conn: &mut SqliteConnection, id: i64, cascade: bool) -> AppRes
     Ok(())
 }
 
-pub fn set_sample_tags(
-    conn: &mut SqliteConnection,
-    sample_id: i64,
-    tag_ids: &[i64],
-) -> AppResult<()> {
-    conn.transaction(|conn| set_sample_tags_inner(conn, sample_id, tag_ids))
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagAssignmentEdit {
+    pub tag_id: i64,
+    pub included: bool,
 }
 
-fn set_sample_tags_inner(
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Association {
+    source: Option<String>,
+    rejected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TagAssignmentChange {
+    sample_id: i32,
+    tag_id: i32,
+    before: Association,
+    after: Association,
+}
+
+fn association(conn: &mut SqliteConnection, sample: i32, tag: i32) -> AppResult<Association> {
+    let source = sample_tags_dsl::sample_tags
+        .find((sample, tag))
+        .select(sample_tags_dsl::source)
+        .first(conn)
+        .optional()?;
+    let rejected = rejects_dsl::tag_rejects
+        .find((sample, tag))
+        .select(rejects_dsl::tag_id)
+        .first::<i32>(conn)
+        .optional()?
+        .is_some();
+    Ok(Association { source, rejected })
+}
+
+pub fn edit_sample_tags(
     conn: &mut SqliteConnection,
-    sample_id: i64,
-    tag_ids: &[i64],
+    sample_ids: &[i64],
+    edits: &[TagAssignmentEdit],
+) -> AppResult<Vec<TagAssignmentChange>> {
+    conn.transaction(|conn| {
+        let mut changes = Vec::new();
+        for &sample in sample_ids {
+            let sample_id = id_from_i64(sample)?;
+            ensure_sample(conn, sample_id)?;
+            for edit in edits {
+                let tag_id = id_from_i64(edit.tag_id)?;
+                ensure_tag(conn, tag_id)?;
+                let before = association(conn, sample_id, tag_id)?;
+                if before.source.is_some() == edit.included {
+                    continue;
+                }
+                if edit.included {
+                    add_sample_tag(conn, sample, edit.tag_id)?;
+                } else {
+                    remove_sample_tag(conn, sample, edit.tag_id)?;
+                }
+                let after = association(conn, sample_id, tag_id)?;
+                changes.push(TagAssignmentChange {
+                    sample_id,
+                    tag_id,
+                    before,
+                    after,
+                });
+            }
+        }
+        Ok(changes)
+    })
+}
+
+pub fn restore_tag_changes(
+    conn: &mut SqliteConnection,
+    changes: &[TagAssignmentChange],
+    forward: bool,
 ) -> AppResult<()> {
-    let sample_id = id_from_i64(sample_id)?;
-    ensure_sample(conn, sample_id)?;
-    diesel::delete(sample_tags_dsl::sample_tags.filter(sample_tags_dsl::sample_id.eq(sample_id)))
-        .execute(conn)?;
-    for tag_id in tag_ids {
-        let tag_id = id_from_i64(*tag_id)?;
-        ensure_tag(conn, tag_id)?;
-        diesel::insert_into(sample_tags_dsl::sample_tags)
-            .values(SampleTag {
-                sample_id,
-                tag_id,
-                source: "user".into(),
-            })
-            .execute(conn)?;
-        diesel::delete(
-            rejects_dsl::tag_rejects
-                .filter(rejects_dsl::sample_id.eq(sample_id))
-                .filter(rejects_dsl::tag_id.eq(tag_id)),
-        )
-        .execute(conn)?;
-    }
-    Ok(())
+    conn.transaction(|conn| {
+        for change in changes {
+            let pair = (change.sample_id, change.tag_id);
+            let state = if forward {
+                &change.after
+            } else {
+                &change.before
+            };
+            diesel::delete(sample_tags_dsl::sample_tags.find(pair)).execute(conn)?;
+            if let Some(source) = &state.source {
+                diesel::insert_into(sample_tags_dsl::sample_tags)
+                    .values(SampleTag {
+                        sample_id: pair.0,
+                        tag_id: pair.1,
+                        source: source.clone(),
+                    })
+                    .execute(conn)?;
+            }
+            diesel::delete(rejects_dsl::tag_rejects.find(pair)).execute(conn)?;
+            if state.rejected {
+                diesel::insert_into(rejects_dsl::tag_rejects)
+                    .values(TagReject {
+                        sample_id: pair.0,
+                        tag_id: pair.1,
+                    })
+                    .execute(conn)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub fn add_sample_tag(conn: &mut SqliteConnection, sample_id: i64, tag_id: i64) -> AppResult<bool> {
@@ -446,7 +504,7 @@ fn ensure_sample(conn: &mut SqliteConnection, id: i32) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_sample_tag, create_tag, list_tags, rename_tag};
+    use super::{TagEdit, add_sample_tag, create_tag, list_tags, update_tag};
     use crate::db::schema::roots::dsl as roots_dsl;
     use crate::db::schema::samples::dsl as samples_dsl;
     use crate::db::schema::tags::dsl as tags_dsl;
@@ -497,6 +555,7 @@ mod tests {
         let tree = list_tags(&mut conn).unwrap();
         let drums_node = tree.iter().find(|n| n.path == "drums").expect("drums");
         assert_eq!(drums_node.id, drums.id);
+        assert_eq!(drums_node.sample_count, 2);
         let kicks_node = drums_node
             .children
             .iter()
@@ -516,7 +575,17 @@ mod tests {
         let _lo_dash = create_tag(&mut conn, "Lo-Fi", None).unwrap();
         let _dash_child = create_tag(&mut conn, "Lo-Fi/snare", None).unwrap();
 
-        rename_tag(&mut conn, lo_fi.id, "LoFi").unwrap();
+        update_tag(
+            &mut conn,
+            lo_fi.id,
+            &TagEdit {
+                name: "LoFi".into(),
+                parent_id: None,
+                color: None,
+                position: None,
+            },
+        )
+        .unwrap();
 
         let paths: Vec<String> = tags_dsl::tags
             .select(tags_dsl::path)
@@ -528,5 +597,32 @@ mod tests {
         assert!(paths.contains(&"Lo-Fi".to_string()));
         assert!(paths.contains(&"Lo-Fi/snare".to_string()));
         assert!(!paths.iter().any(|p| p.starts_with("Lo_Fi")));
+    }
+
+    #[test]
+    fn move_tag_reorders_siblings_and_preserves_its_branch() {
+        let mut conn = crate::db::test_conn();
+        let bass = create_tag(&mut conn, "Bass", None).unwrap();
+        let drums = create_tag(&mut conn, "Drums", None).unwrap();
+        let breaks = create_tag(&mut conn, "Drums/Breaks", None).unwrap();
+        let child = create_tag(&mut conn, "Drums/Breaks/Tape", None).unwrap();
+        let mut edit = TagEdit {
+            name: "Breaks".into(),
+            parent_id: Some(bass.id),
+            color: Some("#888888".into()),
+            position: Some(0),
+        };
+        update_tag(&mut conn, breaks.id, &edit).unwrap();
+        let tree = list_tags(&mut conn).unwrap();
+        let bass_node = tree.iter().find(|node| node.id == bass.id).unwrap();
+        assert_eq!(bass_node.children[0].id, breaks.id);
+        assert_eq!(bass_node.children[0].children[0].path, "Bass/Breaks/Tape");
+        edit.parent_id = Some(child.id);
+        assert!(update_tag(&mut conn, breaks.id, &edit).is_err());
+        edit.name = "Drums".into();
+        edit.parent_id = None;
+        assert!(update_tag(&mut conn, breaks.id, &edit).is_err());
+        assert_eq!(list_tags(&mut conn).unwrap().len(), 2);
+        assert_ne!(drums.id, breaks.id);
     }
 }

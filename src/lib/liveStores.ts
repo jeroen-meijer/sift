@@ -2,6 +2,7 @@ import { useLayoutEffect, type RefObject } from "react";
 import { createStore } from "./store";
 
 export interface AnalysisBar {
+  completed?: boolean;
   done: number;
   /** When 0, the bar is indeterminate (spinner + count only). */
   total: number;

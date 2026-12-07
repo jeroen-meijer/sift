@@ -6,7 +6,7 @@
  * than the viewport itself.
  */
 
-export const MENU_WIDTH = 256;
+export const MENU_WIDTH = 288;
 export const FLYOUT_WIDTH = 176;
 export const EDGE_GAP = 8;
 /** A flyout starts level with its trigger, minus the menu's own padding. */

@@ -1,16 +1,20 @@
 import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon, RepeatIcon, SpeakerHighIcon } from "@phosphor-icons/react";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keys } from "../lib/bindings";
 import { formatDb, formatTransportTime } from "../lib/format";
-import type { SnapMode } from "../lib/ipc";
+import type { OutputDevice, SnapMode } from "../lib/ipc";
 import { playheadStore } from "../lib/liveStores";
+import { Popover } from "../ui/Popover";
 import { PillSelect } from "../ui/PillSelect";
 import { Slider } from "../ui/Slider";
 
 interface Props {
   /** Duration in seconds. 0 when unknown. */
   durationSecs: number;
+  outputDevices: OutputDevice[];
+  outputDevice: string;
+  onOutputChange: (id: string) => void;
   playing: boolean;
   canPlay: boolean;
   /** Playhead is on this sample (playing or paused mid-file). */
@@ -48,6 +52,9 @@ function TransportPosition({ durationSecs, active }: { durationSecs: number; act
 
 export function TransportBar({
   durationSecs,
+  outputDevices,
+  outputDevice,
+  onOutputChange,
   playing,
   canPlay,
   playheadActive,
@@ -63,12 +70,14 @@ export function TransportBar({
   onGainChange,
 }: Props) {
   const { t } = useTranslation("library");
+  const [outputOpen, setOutputOpen] = useState(false);
   const snapOptions = useMemo(
     (): { value: SnapMode; label: string }[] => [
       { value: "None", label: t("transport.snapNone") },
       { value: "1/4", label: t("transport.snapQuarter") },
       { value: "1/8", label: t("transport.snapEighth") },
       { value: "1/16", label: t("transport.snapSixteenth") },
+      { value: "ZeroCrossing", label: t("transport.snapZeroCrossing") },
     ],
     [t],
   );
@@ -114,7 +123,19 @@ export function TransportBar({
         </div>
       </div>
       <div className="transport-group transport-volume">
-        <SpeakerHighIcon size={16} aria-hidden />
+        <div className="transport-output">
+          <button type="button" className="transport-play" aria-label={t("transport.outputDevice")}
+            title={t("transport.outputDevice")} aria-expanded={outputOpen}
+            onClick={() => { setOutputOpen((value) => !value); }}><SpeakerHighIcon size={16} /></button>
+          {outputOpen ? (
+            <Popover label={t("transport.outputDevice")} onClose={() => { setOutputOpen(false); }}>
+              {outputDevices.map(({ id, name }) => (
+                <button key={id} type="button" aria-pressed={id === outputDevice}
+                  onClick={() => { onOutputChange(id); setOutputOpen(false); }}>{name}</button>
+              ))}
+            </Popover>
+          ) : null}
+        </div>
         <Slider
           label={t("transport.previewGain")}
           value={gainDb}

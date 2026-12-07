@@ -40,17 +40,19 @@ pub fn ensure_defaults(conn: &mut SqliteConnection, paths: &AppPaths) -> AppResu
         "hold_hover_hotkey": null,
         "clips_dir": paths.clips_dir.to_string_lossy(),
         "column_widths": {
-            "name": 220,
+            "name": 720,
+            "folder": 135,
+            "duration": 70,
             "source": 54,
             "type": 58,
             "bpm": 46,
             "key": 54,
-            "wave": 180,
+            "wave": 126,
             "tags": 210,
             "date_added": 110,
             "date_created": 110
         },
-        "column_order": ["name", "source", "type", "bpm", "key", "wave", "tags", "date_added", "date_created"],
+        "column_order": ["name", "source", "type", "bpm", "key", "wave", "duration", "tags", "date_added", "date_created", "folder"],
         "locale": "en",
         "splice_enabled": true,
         "splice_db_path": null

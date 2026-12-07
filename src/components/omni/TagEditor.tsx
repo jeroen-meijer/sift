@@ -1,3 +1,4 @@
+import { ShortcutHint } from "../../ui/ShortcutHint";
 import { CheckSquareIcon, MinusSquareIcon, SquareIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -70,10 +71,7 @@ export function TagEditor({
     setHi(q.trim() ? 0 : -1);
   }, [q, rows.length]);
 
-  const syntax = [
-    ...value.include.map((p) => `#${p.toLowerCase()}`),
-    ...value.exclude.map((p) => `-#${p.toLowerCase()}`),
-  ].join(" ");
+
 
   const toggle = (path: string, asExclude: boolean) => {
     if (asExclude) {
@@ -96,7 +94,7 @@ export function TagEditor({
   };
 
   return (
-    <OmniEditorChrome keysHint={t("omni.editor.tagKeys")} syntax={syntax || "#"}>
+    <OmniEditorChrome title={t("omni.editor.tagTitle")} onConfirm={onConfirm} onCancel={onCancel} hint={<><span><ShortcutHint hint="Enter" variant="inline" /> {t("omni.editor.tagAdds")}</span><span><ShortcutHint hint="⇧Enter" variant="inline" /> {t("omni.editor.tagExcludes")}</span><span><ShortcutHint hint="Tab" variant="inline" /> {t("omni.editor.tagTab")}</span></>}>
       <input
         ref={inputRef}
         className="omni-tag-search mono"

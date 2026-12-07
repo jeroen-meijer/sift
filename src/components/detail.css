@@ -520,7 +520,7 @@
 .transport {
   min-height: 38px;
   display: grid;
-  grid-template-columns: auto auto minmax(110px, 1fr);
+  grid-template-columns: auto minmax(110px, 1fr) auto;
   align-items: center;
   gap: 8px 14px;
   padding: 4px 16px 8px;
@@ -529,6 +529,8 @@
 
 .transport-group, .transport-snap { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); }
 .transport-volume { justify-content: flex-end; }
+.transport-options { grid-column: 3; grid-row: 1; }
+.transport-volume { grid-column: 2; grid-row: 1; }
 .transport-volume > svg { flex: none; }
 .transport-time, .transport-gain { color: var(--color-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .transport-time-sep { color: var(--color-text-muted); }
@@ -556,10 +558,11 @@
 .detail-selection { margin-inline-start: auto; position: relative; }
 .detail-selection > button { color: var(--color-accent-highlight); }
 .detail-selection > button span { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
-.selection-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; min-width: 232px; }
+.selection-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; width: min(282px, calc(100vw - 42px)); }
 .selection-fields label { display: grid; gap: 5px; }
 .selection-fields input { min-width: 0; width: 100%; }
-.selection-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+.selection-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.selection-actions .btn { flex: none; }
 
 .preview-splitter { position: absolute; z-index: 3; inset: -4px 0 auto; height: 8px; cursor: ns-resize; touch-action: none; }
 .preview-splitter::after { content: ""; position: absolute; left: calc(50% - 17px); top: 4px; width: 34px; height: 3px; border-radius: 2px; background: var(--color-text-dim-2); }
@@ -586,6 +589,7 @@
 
 @container workspace (max-width: 650px) {
   .transport { grid-template-columns: 1fr 1fr; }
+  .transport-volume { grid-column: 2; }
   .transport-options { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; }
   .detail-pane { min-height: 160px; }
 }
@@ -594,3 +598,6 @@
   .library-layout:has(.sample-inspector) > .library-main { visibility: hidden; }
   .library-layout > .sample-inspector { position: absolute; inset: var(--titlebar-height) 0 0; z-index: 2; }
 }
+
+.transport-output { position: relative; }
+.transport-output .popover, .detail-selection .popover { top: auto; bottom: calc(100% + 6px); }

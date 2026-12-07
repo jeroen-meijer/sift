@@ -4,6 +4,7 @@ import type { ColumnWidths, TableColumn } from "./columnWidths";
 import { DEFAULT_COLUMN_WIDTHS } from "./columnWidths";
 import { DEFAULT_COLUMN_ORDER } from "./columnOrder";
 import { profiled } from "./profile";
+import type { OptionalColumn } from "./omni";
 import { DEFAULT_THEME } from "../theme";
 
 export type { ColumnWidths, ResizableColumn, TableColumn } from "./columnWidths";
@@ -149,6 +150,7 @@ export interface SampleQuery {
 }
 
 export interface CustomAnalysisOpts {
+  bpm_range?: [number, number];
   overwrite_tags: boolean;
   rerun_bpm: boolean;
   rerun_key: boolean;
@@ -162,6 +164,7 @@ export interface AnalysisQueuePayload {
 }
 
 export interface AnalysisProgress {
+  completed?: boolean;
   sample_id: number;
   done: number;
   remaining: number;
@@ -181,7 +184,7 @@ export interface LibraryChangedPayload {
 
 /* ── settings ────────────────────────────────────────────────────────── */
 
-export type SnapMode = "None" | "1/4" | "1/8" | "1/16";
+export type SnapMode = "None" | "1/4" | "1/8" | "1/16" | "ZeroCrossing";
 export type WaveformView = "stereo" | "mono";
 export type NewFileMode = "auto" | "ask";
 
@@ -211,6 +214,7 @@ export interface AppSettings {
   column_widths: ColumnWidths;
   /** Left→right order of content columns (fav stays pinned). */
   column_order: TableColumn[];
+  hidden_columns: OptionalColumn[];
   /** Color palette id (`nocturne` | `ink` | `graphite` | `snow`). */
   theme: string;
   /** Prefer Splice Desktop sounds.db for BPM / key / type when available. */
@@ -242,6 +246,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clips_dir: "",
   column_widths: { ...DEFAULT_COLUMN_WIDTHS },
   column_order: [...DEFAULT_COLUMN_ORDER],
+  hidden_columns: ["source", "type", "tags", "folder", "date_added", "date_created"],
   theme: DEFAULT_THEME,
   splice_enabled: true,
   splice_db_path: null,
@@ -274,6 +279,7 @@ export const FOLDER_TREE_SHALLOW_DEPTH = 1;
 
 export const ipc = {
   getSettings: () => invoke<Partial<AppSettings>>("get_settings"),
+  setAnalysisRange: (min: number, max: number) => run("set_analysis_range", { min, max }),
   setSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) =>
     run("set_setting", { key, value }),
 
@@ -361,22 +367,18 @@ export const ipc = {
   setOutputDevice: (id: string) => run("set_output_device", { id }),
   setPreviewGain: (db: number) => run("set_preview_gain", { db }),
   setLoopPreview: (on: boolean) => run("set_loop_preview", { on }),
+  saveSampleClip: (sampleId: number, startSecs: number, endSecs: number, destination: string) =>
+    run("save_sample_clip", { sampleId, startSecs, endSecs, destination }),
   snapZeroCrossings: (sampleId: number, points: number[]) =>
     invoke<number[]>("snap_zero_crossings", { sampleId, points }),
 
   listTags: () => invoke<TagNode[]>("list_tags"),
   createTag: (path: string, color: string | null) => invoke<TagNode>("create_tag", { path, color }),
-  renameTag: (id: number, name: string) => run("rename_tag", { id, name }),
-  moveTag: (id: number, newParentId: number | null) =>
-    run("move_tag", { id, newParentId }),
-  setTagColor: (id: number, color: string | null) => run("set_tag_color", { id, color }),
+  updateTag: (id: number, edit: { name: string; parentId: number | null; color: string | null; position?: number }) =>
+    run("update_tag", { id, edit }),
   deleteTag: (id: number, cascade: boolean) => run("delete_tag", { id, cascade }),
-  setSampleTags: (sampleId: number, tagIds: number[]) =>
-    run("set_sample_tags", { sampleId, tagIds }),
-  addSampleTag: (sampleId: number, tagId: number) =>
-    run("add_sample_tag", { sampleId, tagId }),
-  removeSampleTag: (sampleId: number, tagId: number) =>
-    run("remove_sample_tag", { sampleId, tagId }),
+  editSampleTags: (sampleIds: number[], edits: { tagId: number; included: boolean }[]) =>
+    run("edit_sample_tags", { sampleIds, edits }),
 
   analyze: (ids: number[], custom: CustomAnalysisOpts | null) =>
     invoke<number>("analyze_samples", { ids, custom }),

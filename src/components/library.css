@@ -299,80 +299,15 @@
   overflow: hidden;
 }
 
-.omni-editor-header {
-  padding: 8px 12px 0;
-}
-
-.omni-editor-body {
-  padding: 11px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.omni-editor-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 7px 12px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--color-text) 11%, transparent);
-  background: color-mix(in srgb, var(--color-text) 3%, var(--color-field));
-}
-
-.omni-editor-hint {
-  font-size: 10.5px;
-  color: var(--color-text-faint);
-  line-height: 1.5;
-}
-
-.omni-editor-syntax {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-  color: var(--color-text-ghost);
-}
-
-.omni-editor-syntax .mono {
-  font-size: 11px;
-  color: var(--color-accent-highlight);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.omni-editor-label {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--color-text-faint);
-}
-
-.omni-bpm-fields {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.omni-bpm-input {
-  width: 52px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-control);
-  color: var(--color-text);
-  font-size: 12.5px;
-}
-
-.omni-bpm-sep {
-  color: var(--color-text-dim);
-}
-
-.omni-bpm-slack {
-  font-size: 11px;
-  color: var(--color-text-dim);
-}
+.omni-editor-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 0; }
+.omni-editor-header h2 { font-size: 14px; margin: 0; }
+.omni-editor-body { display: grid; gap: 9px; padding: 10px; }
+.omni-editor-footer { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--color-divider); margin: 0 10px; padding: 7px 0 10px; }
+.omni-editor-hint { display: flex; flex-wrap: wrap; gap: 7px; color: var(--color-text-muted); margin: 0 10px 7px; font-size: 11px; }
+.omni-bpm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.omni-bpm-fields label { display: grid; gap: 4px; color: var(--color-text-secondary); }
+.omni-bpm-input { width: 100%; padding: 6px; color: var(--color-text); background: var(--color-field); border: 1px solid var(--color-border); border-radius: 4px; font-family: var(--font-body); }
+.omni-bpm-axis { display: flex; justify-content: space-between; color: var(--color-text-muted); font-size: 10px; }
 
 .omni-bpm-hist {
   display: flex;
@@ -860,7 +795,7 @@
 
 .tree-row.root .tree-label {
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -1071,26 +1006,19 @@ body.col-reordering * {
   color: var(--color-accent-highlight);
 }
 
-.sample-row .col.fav .fav-play {
-  display: none;
-  color: var(--color-accent-highlight);
+.sample-row .row-play {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
 }
-
-.sample-row .col.fav.playing .fav-play {
-  display: block;
-}
-
-.sample-row .col.fav.playing .fav-star {
-  display: none;
-}
-
-.sample-row .col.fav.playing:hover .fav-play {
-  display: none;
-}
-
-.sample-row .col.fav.playing:hover .fav-star {
-  display: block;
-}
+.sample-row .row-play:hover:not(:disabled), .sample-row:has(.row-play svg:not(.row-play-icon)) .row-play { color: var(--color-accent-highlight); }
+.sample-row .row-play:disabled { opacity: .4; }
+.row-name-stack { display: grid; min-width: 0; gap: 1px; }
+.row-name-stack small { color: var(--color-text-muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sample-table-header-window { overflow: hidden; flex: none; }
 
 .sample-row .col.name {
   display: flex;
@@ -1105,7 +1033,7 @@ body.col-reordering * {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-text);
 }
 
@@ -1174,7 +1102,8 @@ body.col-reordering * {
 
 .sample-row .mono-cell {
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
 

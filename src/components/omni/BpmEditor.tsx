@@ -78,15 +78,6 @@ export function BpmEditor({
     onChange({ min: minN, max: maxN });
   };
 
-  const syntax =
-    value.min != null && value.max != null
-      ? value.min === value.max
-        ? `b:${String(value.min)}`
-        : `b:${String(value.min)}-${String(value.max)}`
-      : value.min != null
-        ? `b:${String(value.min)}`
-        : "b:";
-
   const inRange = (binIndex: number) => {
     if (value.min == null && value.max == null) return false;
     const lo = HIST_LO + binIndex * BIN_WIDTH;
@@ -100,14 +91,9 @@ export function BpmEditor({
   const sliderHigh = value.max ?? HIST_HI;
 
   return (
-    <OmniEditorChrome
-      keysHint={t("omni.editor.bpmKeys")}
-      syntax={syntax}
-      header={
-        <OmniToggle on={halfDouble} label={t("omni.halfDouble")} onToggle={onToggleHalfDouble} />
-      }
-    >
+    <OmniEditorChrome title="BPM" onConfirm={onConfirm} onCancel={onCancel}>
       <div className="omni-bpm-fields">
+        <label><span>{t("omni.editor.tempoLabel")}</span>
         <input
           ref={minRef}
           className="omni-bpm-input mono"
@@ -150,7 +136,8 @@ export function BpmEditor({
             }
           }}
         />
-        <span className="omni-bpm-sep">–</span>
+        </label>
+        <label><span>{t("omni.editor.maxLabel")}</span>
         <input
           ref={maxRef}
           className="omni-bpm-input mono"
@@ -158,6 +145,7 @@ export function BpmEditor({
           maxLength={3}
           {...SEARCH_INPUT_ATTRS}
           value={maxText}
+          placeholder="±2 BPM"
           aria-label={t("omni.editor.bpmMax")}
           onChange={(e) => {
             const digits = e.target.value.replace(/\D/g, "").slice(0, 3);
@@ -198,10 +186,9 @@ export function BpmEditor({
             }
           }}
         />
-        {maxText === "" && minText !== "" ? (
-          <span className="omni-bpm-slack">{t("omni.editor.bpmSlack")}</span>
-        ) : null}
+        </label>
       </div>
+      <OmniToggle on={halfDouble} label={t("omni.editor.matchHalfDouble")} onToggle={onToggleHalfDouble} />
 
       <div className="omni-bpm-hist" aria-hidden>
         {bins.map((count, i) => (
@@ -213,6 +200,7 @@ export function BpmEditor({
         ))}
       </div>
 
+      <div className="omni-bpm-axis" aria-hidden><span>40</span><span>120</span><span>200</span></div>
       <RangeSlider
         min={HIST_LO}
         max={HIST_HI}

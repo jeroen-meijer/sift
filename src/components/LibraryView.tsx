@@ -1,3 +1,4 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,12 +8,13 @@ import { mergeColumnWidths, type ColumnWidths, type TableColumn } from "../lib/c
 import { mergeColumnOrder } from "../lib/columnOrder";
 import { matchesHotkey } from "../lib/hotkey";
 import {
-  ipc,
+  flattenTags, ipc, parseInvokeError, showAppError,
   type AppSettings,
   type CustomAnalysisOpts,
   type DbStats,
   type FolderNode,
   type PeakData,
+  type OutputDevice,
   type SampleRow,
   type SortColumn,
   type TagNode,
@@ -25,7 +27,7 @@ import { bootMark, isProfileOn, profileEvent, profileMark, useRenderTiming } fro
 import { useStableCallback } from "../lib/useStableCallback";
 import { DetailPane } from "./DetailPane";
 import { FolderSidebar } from "./FolderSidebar";
-import { EMPTY_OMNI, omniHasQuery, type OmniState, type OptionalColumn } from "../lib/omni";
+import { EMPTY_OMNI, OPTIONAL_COLUMNS, omniHasQuery, type OmniState, type OptionalColumn } from "../lib/omni";
 import { storedKeyToOmni } from "../lib/omniKey";
 import { omniToSampleQuery } from "../lib/omniToQuery";
 import { useFacetCache } from "../lib/useFacetCache";
@@ -58,8 +60,8 @@ let firstListBootLogged = false;
 type Dialog =
   | { kind: "removeRoot"; node: FolderNode }
   | { kind: "removeMissing"; sample: SampleRow }
-  | { kind: "customAnalysis" }
-  | { kind: "tags" };
+  | { kind: "customAnalysis"; targets: SampleRow[] }
+  | { kind: "tags"; targets: SampleRow[] };
 
 interface Props {
   settings: AppSettings;
@@ -71,10 +73,13 @@ interface Props {
   refreshToken: number;
   onRefreshLibrary: () => void;
   onAddRoot: () => void;
+  waitingFiles: number;
+  onReviewFiles: () => void;
   onManageTags: () => void;
   onSettings: () => void;
   inspectorOpen: boolean;
-  onAnalysisStart: () => void;
+  outputDevices: OutputDevice[];
+  tagFilterRequest: { path: string } | null;
 }
 
 export function LibraryView({
@@ -86,32 +91,54 @@ export function LibraryView({
   refreshToken,
   onRefreshLibrary,
   onAddRoot,
+  waitingFiles,
+  onReviewFiles,
   onManageTags,
   onSettings,
   inspectorOpen,
-  onAnalysisStart,
+  outputDevices,
+  tagFilterRequest,
 }: Props) {
   const { t } = useTranslation("library");
   useRenderTiming("LibraryView");
   const [omni, setOmni] = useState<OmniState>(EMPTY_OMNI);
+  const lastTags = useRef(tags);
+  useEffect(() => {
+    const old = lastTags.current;
+    lastTags.current = tags;
+    if (old === tags || old.length === 0) return;
+    const updated = new Map(flattenTags(tags).map(({ node }) => [node.id, node.path]));
+    const moved = new Map(flattenTags(old).map(({ node }) => [node.path, updated.get(node.id) ?? null]));
+    const remap = (paths: string[]) => paths.flatMap((path) => moved.has(path) ? moved.get(path) ?? [] : path);
+    setOmni((current) => ({ ...current, tagsInclude: remap(current.tagsInclude), tagsExclude: remap(current.tagsExclude) }));
+  }, [tags]);
+  useEffect(() => {
+    if (!tagFilterRequest) return;
+    const { path } = tagFilterRequest;
+    setOmni((current) => ({
+      ...current,
+      tagsInclude: [...new Set([...current.tagsInclude, path])],
+      tagsExclude: current.tagsExclude.filter((tag) => tag !== path),
+    }));
+  }, [tagFilterRequest]);
   const [samples, setSamples] = useState<SampleRow[]>([]);
   const [samplesLoading, setSamplesLoading] = useState(true);
   const [editorKind, setEditorKind] = useState<"tag" | "bpm" | "key" | "type" | null>(null);
   const omniInputRef = useRef<HTMLInputElement>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [focusedId, setFocusedId] = useState<number | null>(null);
+  const [draftFilterOptions, setDraftFilterOptions] = useState<{ halfDouble: boolean; relativeKey: boolean } | null>(null);
+  const halfDouble = draftFilterOptions?.halfDouble ?? settings.half_double_bpm;
+  const relativeKey = draftFilterOptions?.relativeKey ?? settings.relative_key;
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [hiddenColumns, setHiddenColumns] = useState<Set<OptionalColumn>>(() => {
-    /* Date added is macOS-only; hide by default elsewhere. Wave follows row_waveforms. */
-    const isMac =
-      typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const hidden = new Set<OptionalColumn>();
-    if (!isMac) hidden.add("date_added");
+  const hiddenColumns = useMemo(() => {
+    const hidden = new Set(OPTIONAL_COLUMNS.filter((column) => column !== "wave" && settings.hidden_columns.includes(column)));
     if (!settings.row_waveforms) hidden.add("wave");
     return hidden;
-  });
+  }, [settings.hidden_columns, settings.row_waveforms]);
   const [peaks, setPeaks] = useState<PeakData | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const clipGeneration = useRef(0);
   const [playingId, setPlayingId] = useState<number | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [clipPath, setClipPath] = useState<string | null>(null);
@@ -122,17 +149,13 @@ export function LibraryView({
     y: number;
     sample: SampleRow;
     openPanel?: "key" | "bpm";
+    single?: boolean;
   } | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [customOpts, setCustomOpts] = useState<CustomAnalysisOpts>({
-    overwrite_tags: false,
-    rerun_bpm: true,
-    rerun_key: true,
-    rerun_type: true,
-  });
   const shiftHeld = useRef(false);
   const samplesRef = useRef<SampleRow[]>([]);
   const listGen = useRef(0);
+  const selectedAtLaunch = useRef(false);
   const peaksGen = useRef(0);
   const listApplyAt = useRef<{ at: number; n: number } | null>(null);
   /** Folder whose cloud rows were last re-statted (availability check). */
@@ -201,8 +224,8 @@ export function LibraryView({
       const rows = await ipc.listSamples(
         omniToSampleQuery(omni, {
           favoritesOnly,
-          halfDouble: settings.half_double_bpm,
-          relativeKey: settings.relative_key,
+          halfDouble,
+          relativeKey,
           sortColumn: settings.sort_column,
           sortDirection: settings.sort_direction,
           limit: LIST_SAMPLES_LIMIT,
@@ -211,6 +234,12 @@ export function LibraryView({
       if (gen !== listGen.current) return;
       const applyAt = performance.now();
       setSamples(rows);
+      if (!selectedAtLaunch.current && rows[0]) {
+        selectedAtLaunch.current = true;
+        const id = rows[0].id;
+        setFocusedId(id);
+        setSelectedIds(new Set([id]));
+      }
       if (!firstListBootLogged) {
         firstListBootLogged = true;
         bootMark("fe.first_list", `n=${String(rows.length)} ipc_ms=${(applyAt - t0).toFixed(1)}`);
@@ -258,8 +287,8 @@ export function LibraryView({
   }, [
     omni,
     favoritesOnly,
-    settings.half_double_bpm,
-    settings.relative_key,
+    halfDouble,
+    relativeKey,
     settings.sort_column,
     settings.sort_direction,
   ]);
@@ -273,8 +302,8 @@ export function LibraryView({
     omni,
     editorKind,
     favoritesOnly,
-    halfDouble: settings.half_double_bpm,
-    relativeKey: settings.relative_key,
+    halfDouble,
+    relativeKey,
     libraryEpoch: refreshToken,
     limit: LIST_SAMPLES_LIMIT,
   });
@@ -509,7 +538,7 @@ export function LibraryView({
   const snapSecs = useCallback(
     (secs: number) => {
       const bpm = focused?.bpm;
-      if (shiftHeld.current || settings.snap === "None" || bpm == null || bpm <= 0) return secs;
+      if (shiftHeld.current || settings.snap === "None" || settings.snap === "ZeroCrossing" || bpm == null || bpm <= 0) return secs;
       const divisor = settings.snap === "1/4" ? 1 : settings.snap === "1/8" ? 2 : 4;
       const grid = 60 / bpm / divisor;
       return Math.round(secs / grid) * grid;
@@ -605,10 +634,9 @@ export function LibraryView({
   const analyze = useCallback(
     (ids: number[], custom: CustomAnalysisOpts | null) => {
       if (ids.length === 0) return;
-      onAnalysisStart();
       void ipc.analyze(ids, custom).catch(console.error);
     },
-    [onAnalysisStart],
+    [],
   );
 
   const toggleFavorite = useCallback(
@@ -626,8 +654,8 @@ export function LibraryView({
   );
 
   const runAction = useCallback(
-    (action: SampleAction, sample: SampleRow) => {
-      const targets = targetSamples(sample);
+    (action: SampleAction, sample: SampleRow, single = false) => {
+      const targets = single ? [sample] : targetSamples(sample);
       switch (action) {
         case "open":
           void openPath(sample.path).catch(console.error);
@@ -643,7 +671,7 @@ export function LibraryView({
           break;
         }
         case "tags":
-          setDialog({ kind: "tags" });
+          setDialog({ kind: "tags", targets });
           break;
         case "type:loop":
         case "type:one-shot":
@@ -695,7 +723,7 @@ export function LibraryView({
           );
           break;
         case "customAnalysis":
-          setDialog({ kind: "customAnalysis" });
+          setDialog({ kind: "customAnalysis", targets: targets.filter((sample) => sample.availability === "local" && !sample.missing) });
           break;
         case "removeMissing":
           setDialog({ kind: "removeMissing", sample });
@@ -706,7 +734,7 @@ export function LibraryView({
   );
 
   const menuTargets = useMemo(
-    () => (menu ? targetSamples(menu.sample) : []),
+    () => (menu ? menu.single ? [menu.sample] : targetSamples(menu.sample) : []),
     [menu, targetSamples],
   );
 
@@ -740,22 +768,22 @@ export function LibraryView({
 
   /* ── keyboard ──────────────────────────────────────────────────────── */
 
+  const resolveSelection = useStableCallback((force = false, bounds: Selection | null = selection) => {
+    if (focusedId == null || !bounds || (!force && (settings.snap !== "ZeroCrossing" || shiftHeld.current))) return;
+    const generation = ++clipGeneration.current;
+    const currentPeaks = peaksGen.current;
+    void ipc.snapZeroCrossings(focusedId, [bounds.start, bounds.end]).then(([start, end]) => {
+      if (generation !== clipGeneration.current || currentPeaks !== peaksGen.current || start == null || end == null || end <= start) return;
+      setSelection((current) => current === bounds ? { start, end } : current);
+      if (playingId === focusedId && settings.loop_preview) void ipc.setPlayRegion({ start, end }).catch(console.error);
+    }).catch((error: unknown) => { showAppError(parseInvokeError(error)); });
+  });
+
   useEffect(() => {
     const isTyping = (target: EventTarget | null) =>
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
       target instanceof HTMLSelectElement;
-
-    const applyZeroCrossing = (freeTime: boolean) => {
-      if (focusedId == null || !selection) return;
-      void ipc
-        .snapZeroCrossings(focusedId, [selection.start, selection.end])
-        .then(([start, end]) => {
-          if (start == null || end == null) return;
-          setSelection(freeTime ? { start, end } : { start: snapSecs(start), end: snapSecs(end) });
-        })
-        .catch(console.error);
-    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       shiftHeld.current = isShiftHeld(e);
@@ -821,7 +849,7 @@ export function LibraryView({
       if (matchesBinding(e, keys.tags) && focused) {
         e.preventDefault();
         e.stopPropagation();
-        setDialog({ kind: "tags" });
+        runAction("tags", focused);
         return;
       }
       if (matchesBinding(e, keys.cycleType) && focused) {
@@ -850,7 +878,7 @@ export function LibraryView({
       }
       if (matchesBinding(e, keys.zeroCrossing)) {
         e.preventDefault();
-        applyZeroCrossing(isShiftHeld(e));
+        resolveSelection(true);
         return;
       }
       if (matchesBinding(e, keys.play) && focusedId != null) {
@@ -901,6 +929,7 @@ export function LibraryView({
     play,
     refreshSamples,
     runAction,
+    resolveSelection,
     samples,
     selectedSamples,
     selection,
@@ -911,17 +940,6 @@ export function LibraryView({
   /* ── render ────────────────────────────────────────────────────────── */
 
   const selectedBytes = selectedSamples.reduce((sum, s) => sum + (s.size_bytes ?? 0), 0);
-  const commonTagIds = useMemo(() => {
-    if (selectedSamples.length === 0) return new Set<number>();
-    const [first, ...rest] = selectedSamples;
-    let ids = new Set((first?.tags ?? []).map((tag) => tag.id));
-    for (const sample of rest) {
-      const here = new Set(sample.tags.map((tag) => tag.id));
-      ids = new Set([...ids].filter((id) => here.has(id)));
-    }
-    return ids;
-  }, [selectedSamples]);
-
   /* ── stable props for memoized children ──────────────────────────────
    * FolderSidebar, SampleTable, DetailPane, OmniSearch and StatusBar are
    * memoized. Inline arrows would give them new props on every render, so
@@ -981,14 +999,13 @@ export function LibraryView({
     setFavoritesOnly((on) => !on);
   });
   const onToggleColumn = useStableCallback((column: OptionalColumn) => {
-    setHiddenColumns((prev) => {
-      const next = new Set(prev);
+    if (column === "wave") {
+      onSettingChange("row_waveforms", !settings.row_waveforms);
+    } else {
+      const next = new Set(settings.hidden_columns);
       if (!next.delete(column)) next.add(column);
-      if (column === "wave") {
-        onSettingChange("row_waveforms", !next.has("wave"));
-      }
-      return next;
-    });
+      onSettingChange("hidden_columns", [...next]);
+    }
   });
   const columnWidths = useMemo(
     () => mergeColumnWidths(settings.column_widths),
@@ -1048,7 +1065,7 @@ export function LibraryView({
     if (!focused) return;
     const id = focused.id;
     void ipc
-      .addSampleTag(id, tagId)
+      .editSampleTags([id], [{ tagId, included: true }])
       .then(() => {
         patchFromServer([id]);
       })
@@ -1058,7 +1075,7 @@ export function LibraryView({
     if (!focused) return;
     const id = focused.id;
     void ipc
-      .removeSampleTag(id, tagId)
+      .editSampleTags([id], [{ tagId, included: false }])
       .then(() => {
         patchFromServer([id]);
       })
@@ -1071,10 +1088,27 @@ export function LibraryView({
     play(focusedId, snapped, region);
     playheadStore.set(snapped);
   });
+  const onSaveClip = useStableCallback(async () => {
+    if (focused?.availability !== "local" || !selection) return;
+    try {
+      const file = await save({
+        title: t("detail.saveClip"),
+        filters: [{ name: "WAV", extensions: ["wav"] }],
+        defaultPath: focused.filename.replace(/\.[^.]+$/, "") + "-clip.wav",
+      });
+      if (file) await ipc.saveSampleClip(focused.id, selection.start, selection.end, file);
+    } catch (error) {
+      showAppError(parseInvokeError(error));
+    }
+  });
   const onDetailSnapPointer = useStableCallback(snapSecs);
-  const onDetailSelect = useStableCallback((next: Selection | null) => {
-    const snapped = next ? { start: snapSecs(next.start), end: snapSecs(next.end) } : null;
+  const onDetailSelect = useStableCallback((next: Selection | null, freeTime = false, commit = false) => {
+    clipGeneration.current += 1;
+    const duration = Math.max(focused?.duration_ms ?? 0, peaks?.duration_ms ?? 0) / 1000;
+    const edge = (seconds: number) => Math.min(duration, Math.max(0, freeTime ? seconds : snapSecs(seconds)));
+    const snapped = next ? { start: edge(next.start), end: edge(next.end) } : null;
     setSelection(snapped);
+    if (commit && snapped) resolveSelection(false, snapped);
     if (focusedId == null || !focused || focused.missing) return;
     const region = loopRegion(focused, snapped);
     if (region) {
@@ -1143,16 +1177,16 @@ export function LibraryView({
     () => ({
       min: omni.bpmMin,
       max: omni.bpmMax,
-      halfDouble: settings.half_double_bpm,
+      halfDouble,
     }),
-    [omni.bpmMin, omni.bpmMax, settings.half_double_bpm],
+    [omni.bpmMin, omni.bpmMax, halfDouble],
   );
   const keyFilter = useMemo(
     () => ({
       key: omni.key,
-      relative: settings.relative_key,
+      relative: relativeKey,
     }),
-    [omni.key, settings.relative_key],
+    [omni.key, relativeKey],
   );
 
   return (
@@ -1161,6 +1195,7 @@ export function LibraryView({
         <FolderSidebar
           folders={folders}
           fileCount={stats.samples}
+          waiting={waitingFiles}
           folderSelection={folderSelection}
           onSelectFolder={onSelectFolder}
           onSettings={onSettings}
@@ -1176,10 +1211,23 @@ export function LibraryView({
             onChange={setOmni}
             folders={folders}
             tags={tags}
-            halfDouble={settings.half_double_bpm}
-            relativeKey={settings.relative_key}
-            onToggleHalfDouble={onToggleHalfDouble}
-            onToggleRelativeKey={onToggleRelativeKey}
+            halfDouble={halfDouble}
+            relativeKey={relativeKey}
+            onToggleHalfDouble={(draft) => {
+              if (draft) setDraftFilterOptions({ halfDouble: !halfDouble, relativeKey });
+              else onToggleHalfDouble();
+            }}
+            onToggleRelativeKey={(draft) => {
+              if (draft) setDraftFilterOptions({ halfDouble, relativeKey: !relativeKey });
+              else onToggleRelativeKey();
+            }}
+            onFinishOptions={(commit) => {
+              if (commit && draftFilterOptions) {
+                if (halfDouble !== settings.half_double_bpm) onSettingChange("half_double_bpm", halfDouble);
+                if (relativeKey !== settings.relative_key) onSettingChange("relative_key", relativeKey);
+              }
+              setDraftFilterOptions(null);
+            }}
             favoritesOnly={favoritesOnly}
             onToggleFavoritesOnly={onToggleFavoritesOnly}
             facetBpms={facetBpms}
@@ -1189,7 +1237,8 @@ export function LibraryView({
             inputRef={omniInputRef}
             results={<div className="results-toolbar">
             <span>{t(filtered ? "results.matches" : "results.samples", { count: samples.length })}</span>
-            <StatusBar fileCount={stats.samples} compact />
+            <StatusBar fileCount={stats.samples} waiting={waitingFiles} compact />
+            {waitingFiles > 0 ? <button className="btn btn-secondary btn-sm review-index" type="button" onClick={onReviewFiles}>{t("results.reviewFiles")}</button> : null}
           </div>}
           />
 
@@ -1199,6 +1248,7 @@ export function LibraryView({
             loading={samplesLoading}
             selectedIds={selectedIds}
             playingId={playingId}
+            previewPlaying={previewPlaying}
             coloredWaveforms={settings.colored_waveforms}
             hiddenColumns={hiddenColumns}
             onToggleColumn={onToggleColumn}
@@ -1220,6 +1270,15 @@ export function LibraryView({
             onOpenMenu={onOpenMenu}
             onDragSelected={onDragSelected}
             onScrubRow={onScrubRow}
+            onPlayRow={(sample) => {
+              if (sample.id === focusedId && sample.id === playingId) {
+                onPlayPause();
+                return;
+              }
+              play(sample.id, 0, null);
+              setFocusedId(sample.id);
+              setSelectedIds(new Set([sample.id]));
+            }}
           />
 
           {selectedIds.size > 1 ? (
@@ -1246,6 +1305,11 @@ export function LibraryView({
             onSeek={onDetailSeek}
             snapPointer={onDetailSnapPointer}
             onSelect={onDetailSelect}
+            onSelectionCommit={resolveSelection}
+            onSaveClip={onSaveClip}
+            outputDevices={outputDevices}
+            outputDevice={settings.output_device}
+            onOutputChange={(id) => { onSettingChange("output_device", id); }}
             clipReady={clipPath != null}
             onDragClip={onDetailDragClip}
             onPlayPause={onPlayPause}
@@ -1257,7 +1321,7 @@ export function LibraryView({
             onRemoveMissing={onRemoveMissing}
             onOpenMenu={(x, y) => {
               if (!focused) return;
-              setMenu({ x, y, sample: focused });
+              setMenu({ x, y, sample: focused, single: true });
             }}
           />
         </main>
@@ -1270,7 +1334,8 @@ export function LibraryView({
             onToggleFavorite={onDetailToggleFavorite}
             onAddTag={onDetailAddTag}
             onRemoveTag={onDetailRemoveTag}
-            onEdit={(openPanel, x, y) => { setMenu({ sample: focused, openPanel, x, y }); }}
+            onSetType={(type) => { runAction(type === "loop" ? "type:loop" : type === "one-shot" ? "type:one-shot" : "type:none", focused, true); }}
+            onEdit={(openPanel, x, y) => { setMenu({ sample: focused, openPanel, x, y, single: true }); }}
           />
         ) : null}
       </div>
@@ -1303,7 +1368,7 @@ export function LibraryView({
               })
               .catch(console.error);
           }}
-          onSelect={runAction}
+          onSelect={(action, sample) => { runAction(action, sample, menu.single); }}
           onClose={() => {
             setMenu(null);
           }}
@@ -1347,41 +1412,23 @@ export function LibraryView({
 
       {dialog?.kind === "customAnalysis" ? (
         <CustomAnalysisDialog
-          count={selectedSamples.length}
-          opts={customOpts}
-          onOptsChange={setCustomOpts}
+          count={dialog.targets.length}
           bpmMin={settings.bpm_range_min}
           bpmMax={settings.bpm_range_max}
-          onBpmRangeChange={(min, max) => {
-            onSettingChange("bpm_range_min", min);
-            onSettingChange("bpm_range_max", max);
-          }}
-          onCancel={() => {
-            setDialog(null);
-          }}
-          onRun={() => {
-            analyze(
-              selectedSamples.filter((s) => !s.missing).map((s) => s.id),
-              customOpts,
-            );
-          }}
+          onCancel={() => { setDialog(null); }}
+          onRun={(options) => { analyze(dialog.targets.map((sample) => sample.id), options); }}
         />
       ) : null}
 
       {dialog?.kind === "tags" ? (
         <TagPickerDialog
           tags={tags}
-          checkedIds={commonTagIds}
-          sampleCount={selectedSamples.length}
-          onToggle={(tagId, next) => {
-            const ids = selectedSamples.map((s) => s.id);
-            void Promise.all(
-              ids.map((id) => (next ? ipc.addSampleTag(id, tagId) : ipc.removeSampleTag(id, tagId))),
-            )
-              .then(() => {
-                patchFromServer(ids);
-              })
-              .catch(console.error);
+          targets={dialog.targets}
+          onApply={async (ids, edits) => {
+            await ipc.editSampleTags(ids, edits);
+            patchFromServer(ids);
+            onRefreshLibrary();
+            setDialog(null);
           }}
           onClose={() => {
             setDialog(null);

@@ -2,6 +2,12 @@
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
+export function splitFilename(filename: string): { base: string; ext: string } {
+  const at = filename.lastIndexOf(".");
+  if (at <= 0 || at === filename.length - 1) return { base: filename, ext: "" };
+  return { base: filename.slice(0, at), ext: filename.slice(at) };
+}
+
 /** `3.1 MB`, `412 MB`, `0 B`. */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";

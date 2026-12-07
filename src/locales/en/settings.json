@@ -14,7 +14,9 @@
       "label": "Themes",
       "hint": "5 palettes · built in",
       "default": "Default",
-      "cobalt": { "name": "Cobalt" },
+      "cobalt": {
+        "name": "Cobalt"
+      },
       "nocturne": {
         "name": "Nocturne",
         "blurb": "slate blue, low glare"
@@ -89,6 +91,7 @@
   },
   "analysis": {
     "bpmRange": {
+      "onlyThisRun": "For this analysis only",
       "label": "BPM range preset",
       "hint": "Narrower ranges guess octaves less often. The Custom analysis dialog starts from this.",
       "short": "BPM range",
@@ -169,9 +172,14 @@
       "setKey": "Set key for the selection",
       "setBpm": "Set BPM for the selection",
       "cycleType": "Cycle type: unset → loop → one-shot",
-      "undo": "Undo a metadata edit · ⇧⌘Z redo",
-      "preferences": "Open Settings"
-    }
+      "undo": "Undo metadata edit",
+      "preferences": "Open Settings",
+      "extend": "Extend selection",
+      "freeTime": "Temporarily use free time",
+      "redo": "Redo metadata edit"
+    },
+    "browsing": "Sample browsing",
+    "commands": "Editing and app commands"
   },
   "about": {
     "version": {

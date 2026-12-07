@@ -16,7 +16,7 @@ export function TagDeleteDialog({ tag, targets, onCancel, onConfirm }: Props) {
   const { t } = useTranslation("tags");
   const { t: tc } = useTranslation("common");
   const cascade = targets.length > 1;
-  const samples = targets.reduce((sum, node) => sum + node.sample_count, 0);
+  const samples = tag.sample_count;
   const rootDepth = tag.path.split("/").length;
 
   return (

@@ -3,6 +3,11 @@
 - fix(ci): include the changelog notes on GitHub releases and in the updater feed
 - fix(ci): run the browser smoke test on Ubuntu 26.04
 - feat(appearance): add the near-black Cobalt theme with blue highlights
+- feat(library): browse beside a DAW in Compact view and open sample details beside the results
+- feat(search): edit live filter chips and choose table columns from the header menu
+- feat(audio): resize the waveform preview and save a selected clip as a WAV
+- feat(tags): create tags in the tree, drag to reorder them, and apply assignments to multiple samples in one edit
+- feat(settings): browse preferences by category and read available update notes in About
 
 ## 0.5.3
 

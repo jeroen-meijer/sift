@@ -1,13 +1,15 @@
 import { PlusIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatTransportTime } from "../lib/format";
+import { formatTime, splitFilename } from "../lib/format";
 import { flattenTags, type SampleRow, type TagNode } from "../lib/ipc";
 import { folderChipLabel } from "../lib/omni";
 import { SEARCH_INPUT_ATTRS } from "../lib/searchInputAttrs";
 import { tagPalette } from "../lib/tagColors";
 import { CopyableText } from "../ui/CopyableText";
 import { Popover } from "../ui/Popover";
+import { PillSelect } from "../ui/PillSelect";
+import { TagPill } from "../ui/TagPill";
 
 interface Props {
   sample: SampleRow;
@@ -16,10 +18,11 @@ interface Props {
   onToggleFavorite: () => void;
   onAddTag: (tagId: number) => void;
   onRemoveTag: (tagId: number) => void;
+  onSetType: (type: string) => void;
   onEdit: (panel: "bpm" | "key", x: number, y: number) => void;
 }
 
-export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAddTag, onRemoveTag, onEdit }: Props) {
+export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAddTag, onRemoveTag, onSetType, onEdit }: Props) {
   const { t } = useTranslation("library");
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [tagFilter, setTagFilter] = useState("");
@@ -39,10 +42,11 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
   );
 
   const unknown = t("inspector.unknown");
+  const { base, ext } = splitFilename(sample.filename);
   const metadata = [
     [t("inspector.format"), sample.format ?? sample.extension],
-    [t("inspector.duration"), sample.duration_ms == null ? unknown : formatTransportTime(sample.duration_ms / 1000)],
-    [t("inspector.channels"), sample.channels ?? unknown],
+    [t("inspector.duration"), sample.duration_ms == null ? unknown : formatTime(sample.duration_ms / 1000)],
+    [t("inspector.channels"), sample.channels === 1 ? t("inspector.mono") : sample.channels === 2 ? t("inspector.stereo") : sample.channels ?? unknown],
     [t("inspector.sampleRate"), sample.sample_rate == null ? unknown : t("inspector.hertz", { rate: sample.sample_rate.toLocaleString() })],
     [t("inspector.bitDepth"), sample.bit_depth == null ? unknown : t("inspector.bits", { bits: sample.bit_depth })],
     [t("inspector.added"), sample.date_added_ms == null ? unknown : new Date(sample.date_added_ms).toLocaleDateString()],
@@ -52,7 +56,7 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
     <aside className="sample-inspector" aria-label={t("inspector.title")}>
       <h2>{t("inspector.title")}</h2>
       <div className="inspector-identity">
-        <strong title={sample.filename}>{sample.filename}</strong>
+        <strong title={sample.filename}>{base}<span className="name-ext">{ext}</span></strong>
         <button type="button" className="btn-icon detail-fav" aria-label={t("inspector.favorite")}
           aria-pressed={sample.favorite} onClick={onToggleFavorite}>
           <StarIcon size={16} weight={sample.favorite ? "fill" : "regular"} />
@@ -62,6 +66,14 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
       <dl className="inspector-metadata">
         {metadata.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
+      <div className="inspector-field">
+        <span>{t("table.column.type")}</span>
+        <PillSelect variant="input" label={t("table.column.type")} value={sample.sample_type ?? ""} options={[
+          { value: "", label: unknown },
+          { value: "loop", label: t("table.type.loop") },
+          { value: "one-shot", label: t("table.type.oneShot") },
+        ]} onChange={onSetType} />
+      </div>
       {(["bpm", "key"] as const).map((field) => (
         <div className="inspector-field" key={field}>
           <span>{t(`inspector.${field}`)}</span>
@@ -74,15 +86,8 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
       <div className="inspector-field">
         <span>{t("inspector.tags")}</span>
         <div className="inspector-tags">
-          {sample.tags.map((tag) => {
-            const palette = tagPalette(tag.path, tag.color);
-            return (
-              <span
-                key={tag.id}
-                className="tag-chip tag-chip-removable"
-                style={{ background: palette.bg, color: palette.fg }}
-              >
-                {tag.path}
+          {sample.tags.map((tag) => (
+              <TagPill key={tag.id} path={tag.path} color={tag.color}>
                 <button
                   type="button"
                   className="tag-chip-x"
@@ -93,9 +98,8 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
                 >
                   <XIcon size={9} />
                 </button>
-              </span>
-            );
-          })}
+              </TagPill>
+          ))}
 
           <div className="detail-tag-add">
             <button

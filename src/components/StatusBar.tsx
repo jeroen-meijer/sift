@@ -7,16 +7,17 @@ import { useStoreSelector } from "../lib/store";
 
 export type { AnalysisBar } from "../lib/liveStores";
 
-export const StatusBar = memo(function StatusBar({ fileCount, compact = false }: { fileCount: number; compact?: boolean }) {
+export const StatusBar = memo(function StatusBar({ fileCount, waiting, compact = false }: { fileCount: number; waiting: number; compact?: boolean }) {
   const { t } = useTranslation("common");
   const work = useStoreSelector(analysisStore, (state) => state.bar);
-  if (compact && !work) return null;
-  const label = work ? t("statusBar.analyzing") : t("statusBar.indexed");
+  if (compact && !work && waiting === 0) return null;
+  const label = t(work?.completed ? "statusBar.completed" : work?.total === 0 ? "statusBar.scanning"
+    : work ? "statusBar.processing" : waiting > 0 ? "statusBar.waiting" : "statusBar.indexed");
   const detail = work
     ? work.total > 0
       ? t("statusBar.processingProgress", { done: formatCount(work.done), total: formatCount(work.total) })
       : t("statusBar.processingCount", { done: formatCount(work.done) })
-    : t("statusBar.samples", { count: fileCount });
+    : t(waiting ? "statusBar.waitingFiles" : "statusBar.samples", { count: waiting || fileCount });
   return (
     <div className={`statusbar${compact ? " statusbar-compact" : ""}`}>
       <PulseIcon size={16} aria-hidden />

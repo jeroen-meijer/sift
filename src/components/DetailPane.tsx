@@ -7,9 +7,10 @@ import {
 } from "@phosphor-icons/react";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { type SampleRow, type SnapMode } from "../lib/ipc";
+import { type OutputDevice, type SampleRow, type SnapMode } from "../lib/ipc";
 import type { PeakData, WaveformView as WaveformMode } from "../lib/ipc";
 import { Popover } from "../ui/Popover";
+import { splitFilename } from "../lib/format";
 import { TransportBar } from "./TransportBar";
 import { WaveformView, type Selection } from "./WaveformView";
 import { useRenderTiming } from "../lib/profile";
@@ -33,7 +34,12 @@ interface Props {
   clipReady: boolean;
   onToggleFavorite: () => void;
   onSeek: (secs: number) => void;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, freeTime?: boolean, commit?: boolean) => void;
+  onSelectionCommit: () => void;
+  onSaveClip: () => Promise<void>;
+  outputDevices: OutputDevice[];
+  outputDevice: string;
+  onOutputChange: (id: string) => void;
   snapPointer: (secs: number) => number;
   onDragClip: () => void;
   onPlayPause: () => void;
@@ -72,6 +78,7 @@ function DetailName({
     };
   }, [name]);
 
+  const { base, ext } = splitFilename(name);
   return (
     <span
       className={`detail-name${truncated ? " is-truncated" : ""}`}
@@ -82,7 +89,7 @@ function DetailName({
       }}
     >
       <span className="detail-name-clip" ref={clipRef}>
-        {name}
+        {base}<span className="name-ext">{ext}</span>
       </span>
       {truncated ? (
         <span className="detail-name-flyout" role="tooltip">
@@ -111,6 +118,11 @@ export const DetailPane = memo(function DetailPane({
   onToggleFavorite,
   onSeek,
   onSelect,
+  onSelectionCommit,
+  onSaveClip,
+  outputDevices,
+  outputDevice,
+  onOutputChange,
   snapPointer,
   onDragClip,
   onPlayPause,
@@ -192,7 +204,7 @@ export const DetailPane = memo(function DetailPane({
                     const start = Number(values.get("start"));
                     const end = Number(values.get("end"));
                     if (start >= 0 && end > start && end <= durationSecs) {
-                      onSelect({ start, end });
+                      onSelect({ start, end }, true, true);
                       setSelectionOpen(false);
                     }
                   }}>
@@ -200,6 +212,7 @@ export const DetailPane = memo(function DetailPane({
                   <label>{t("detail.selectionEnd")}<input className="input" name="end" type="number" step="any" min={0} max={durationSecs} defaultValue={selection.end.toFixed(3)} required /></label>
                   <div className="selection-actions">
                     <button className="btn btn-secondary btn-sm" type="button" onClick={() => { onSelect(null); setSelectionOpen(false); }}>{t("detail.clearSelection")}</button>
+                    <button className="btn btn-secondary btn-sm" type="button" onClick={() => { void onSaveClip(); }}>{t("detail.saveClip")}</button>
                     <button className="btn btn-primary btn-sm" type="submit">{t("detail.applySelection")}</button>
                   </div>
                 </form>
@@ -252,11 +265,15 @@ export const DetailPane = memo(function DetailPane({
               snapPointer={snapPointer}
               onSeek={onSeek}
               onSelect={onSelect}
+              onSelectionCommit={onSelectionCommit}
               onDragClip={onDragClip}
             />
           </div>
           <TransportBar
             durationSecs={durationSecs}
+            outputDevices={outputDevices}
+            outputDevice={outputDevice}
+            onOutputChange={onOutputChange}
             autoPreview={autoPreview}
             onAutoPreviewChange={onAutoPreviewChange}
             onRestart={onRestart}

@@ -17,8 +17,8 @@ describe("BpmEditor", () => {
         onCancel={vi.fn()}
       />,
     );
-    const toggle = screen.getByRole("button", { name: /half \/ double/i });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const toggle = screen.getByRole("switch", { name: /half- and double-time/i });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(toggle.className).not.toContain(" on");
 
     rerender(
@@ -32,7 +32,7 @@ describe("BpmEditor", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(toggle.className).toContain(" on");
   });
 

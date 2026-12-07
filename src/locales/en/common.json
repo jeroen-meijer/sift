@@ -1,10 +1,12 @@
 {
   "appName": "Sift",
   "action": {
+    "back": "Back",
     "close": "Close",
     "cancel": "Cancel",
     "clear": "Clear",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "apply": "Apply"
   },
   "chrome": {
     "preferences": "Preferences",
@@ -67,7 +69,16 @@
       "tagSearch": "Find tags…",
       "tagKeys": "↑↓ · ↵/, toggle · ⇧↵ exclude · Tab/Space add and close · ⌫ remove last · Esc cancels",
       "tagNot": "Exclude (⇧↵)",
-      "typeKeys": "L loops · O one-shots · ←/→ switch · ↵ / Tab / Space confirms · Esc cancels"
+      "typeKeys": "L loops · O one-shots · ←/→ switch · ↵ / Tab / Space confirms · Esc cancels",
+      "keyTitle": "Key",
+      "tagTitle": "Tags",
+      "typeTitle": "Type",
+      "tagAdds": "adds",
+      "tagExcludes": "excludes",
+      "tagTab": "applies",
+      "tempoLabel": "Min or tempo",
+      "maxLabel": "Max (optional)",
+      "matchHalfDouble": "Include half- and double-time"
     }
   },
   "statusBar": {
@@ -81,12 +92,18 @@
     "results_one": "{{count}} result",
     "results_other": "{{count}} results",
     "analyzing": "Analyzing…",
+    "processing": "Processing samples",
     "processingProgress": "{{done}} of {{total}}",
     "processingCount": "{{done}}",
     "onlineOnly": "Online only",
     "indexed": "Library indexed",
     "samples_one": "{{count}} sample",
-    "samples_other": "{{count}} samples"
+    "samples_other": "{{count}} samples",
+    "completed": "Processing complete",
+    "scanning": "Scanning folders",
+    "waiting": "Awaiting review",
+    "waitingFiles_one": "{{count}} new file",
+    "waitingFiles_other": "{{count}} new files"
   },
   "menu": {
     "open": "Open",
@@ -115,5 +132,25 @@
     "reanalyze": "Re-analyze",
     "customAnalysis": "Custom analysis…",
     "removeMissing": "Remove from library…"
+  },
+  "keys": {
+    "command": "Command",
+    "shift": "Shift",
+    "option": "Option",
+    "control": "Control",
+    "upArrow": "Up Arrow",
+    "downArrow": "Down Arrow",
+    "leftArrow": "Left Arrow",
+    "rightArrow": "Right Arrow",
+    "backspace": "Backspace",
+    "or": "or",
+    "plus": " plus ",
+    "alternative": " or ",
+    "click": "click",
+    "drag": "drag"
+  },
+  "row": {
+    "play": "Play {{filename}}",
+    "pause": "Pause {{filename}}"
   }
 }

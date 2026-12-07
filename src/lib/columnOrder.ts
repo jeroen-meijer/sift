@@ -9,9 +9,11 @@ export const DEFAULT_COLUMN_ORDER: readonly TableColumn[] = [
   "bpm",
   "key",
   "wave",
+  "duration",
   "tags",
   "date_added",
   "date_created",
+  "folder",
 ];
 
 const ORDER_SET = new Set<string>(DEFAULT_COLUMN_ORDER);

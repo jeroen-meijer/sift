@@ -33,6 +33,8 @@ export const EMPTY_OMNI: OmniState = {
 
 /** Columns the picker can hide. Name always stays visible. */
 export type OptionalColumn =
+  | "folder"
+  | "duration"
   | "source"
   | "type"
   | "bpm"
@@ -43,11 +45,13 @@ export type OptionalColumn =
   | "date_created";
 
 export const OPTIONAL_COLUMNS: OptionalColumn[] = [
+  "folder",
   "source",
   "type",
   "bpm",
   "key",
   "wave",
+  "duration",
   "tags",
   "date_added",
   "date_created",
