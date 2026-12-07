@@ -49,7 +49,8 @@ export function UpdateAvailableDialog({ updater }: { updater: AppUpdate }) {
   const { release } = updater.state;
   const installing = updater.state.kind === "installing";
   return (
-    <Dialog width={452} label={t("about.updates.dialog.title")} onClose={updater.dismiss}>
+    <Dialog width={452} label={t("about.updates.dialog.title")} onClose={updater.dismiss}
+      onBeforeClose={() => !installing}>
       <div className="dialog-head">
         <DownloadSimpleIcon size={19} />
         <div>

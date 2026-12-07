@@ -121,6 +121,9 @@ export const OmniSearch = memo(function OmniSearch({
   const inputRef = externalInputRef ?? localInputRef;
   const fieldRef = useRef<HTMLDivElement>(null);
   const suppressSuggest = useRef(false);
+  const suggestBlurTimer = useRef(0);
+
+  useEffect(() => () => { window.clearTimeout(suggestBlurTimer.current); }, []);
 
   const editor = session?.kind ?? null;
   const pendingChip = pendingChipFromSession(session);
@@ -168,17 +171,18 @@ export const OmniSearch = memo(function OmniSearch({
     [onEditorKindChange, value],
   );
 
-  const confirmEditor = useCallback(() => {
-    const s = serializeOmniQuery(value);
+  const commitEditor = useCallback((next: OmniState) => {
+    const s = serializeOmniQuery(next);
     if (
       s &&
-      (omniHasBpm(value) || value.key || omniHasTags(value) || value.sampleType !== "all")
+      (omniHasBpm(next) || next.key || omniHasTags(next) || next.sampleType !== "all")
     ) {
       setRecent(pushRecentFilter(s));
     }
     onFinishOptions?.(true);
-    closeSession(value);
-  }, [closeSession, onFinishOptions, value]);
+    closeSession(next);
+  }, [closeSession, onFinishOptions]);
+  const confirmEditor = useCallback(() => { commitEditor(value); }, [commitEditor, value]);
 
   /** Open that chip's editor, or confirm if it is already open. */
   const toggleChipEditor = useCallback(
@@ -497,11 +501,13 @@ export const OmniSearch = memo(function OmniSearch({
             placeholder={t("omni.placeholder")}
             {...SEARCH_INPUT_ATTRS}
             onFocus={() => {
+              window.clearTimeout(suggestBlurTimer.current);
               if (!suppressSuggest.current && !session) setSuggestOpen(true);
               suppressSuggest.current = false;
             }}
             onBlur={() => {
-              window.setTimeout(() => {
+              window.clearTimeout(suggestBlurTimer.current);
+              suggestBlurTimer.current = window.setTimeout(() => {
                 setSuggestOpen(false);
               }, 150);
             }}
@@ -680,7 +686,12 @@ export const OmniSearch = memo(function OmniSearch({
                   tagsExclude: next.exclude,
                 });
               }}
-              onConfirm={confirmEditor}
+              onConfirm={(tags) => {
+                if (!tags) { confirmEditor(); return; }
+                const next = { ...value, tagsInclude: tags.include, tagsExclude: tags.exclude };
+                applyOmni(next, { pending: null });
+                commitEditor(next);
+              }}
               onCancel={cancelEditor}
             />
           </OmniEditorAnchor>

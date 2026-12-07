@@ -18,7 +18,7 @@ interface Props {
   /** Remaining sample count if this tag were added (path → count). */
   tagCounts: Map<string, number>;
   onChange: (next: TagEditorValue) => void;
-  onConfirm: () => void;
+  onConfirm: (next?: TagEditorValue) => void;
   onCancel: () => void;
 }
 
@@ -67,42 +67,39 @@ export function TagEditor({
       .map((r) => ({ ...r, depth: 0 }));
   }, [tags, q]);
 
-  useEffect(() => {
-    setHi(q.trim() ? 0 : -1);
-  }, [q, rows.length]);
+  const search = (text: string) => {
+    setQ(text);
+    setHi(text.trim() ? 0 : -1);
+  };
 
-
-
-  const toggle = (path: string, asExclude: boolean) => {
+  const toggled = (path: string, asExclude: boolean): TagEditorValue => {
     if (asExclude) {
       const excluded = value.exclude.includes(path);
-      onChange({
+      return {
         include: value.include.filter((p) => p !== path),
         exclude: excluded
           ? value.exclude.filter((p) => p !== path)
           : [...value.exclude.filter((p) => p !== path), path],
-      });
-    } else {
-      const included = value.include.includes(path);
-      onChange({
-        include: included
-          ? value.include.filter((p) => p !== path)
-          : [...value.include.filter((p) => p !== path), path],
-        exclude: value.exclude.filter((p) => p !== path),
-      });
+      };
     }
+    return {
+      include: value.include.includes(path)
+        ? value.include.filter((p) => p !== path)
+        : [...value.include, path],
+      exclude: value.exclude.filter((p) => p !== path),
+    };
   };
 
   return (
-    <OmniEditorChrome title={t("omni.editor.tagTitle")} onConfirm={onConfirm} onCancel={onCancel} hint={<><span><ShortcutHint hint="Enter" variant="inline" /> {t("omni.editor.tagAdds")}</span><span><ShortcutHint hint="⇧Enter" variant="inline" /> {t("omni.editor.tagExcludes")}</span><span><ShortcutHint hint="Tab" variant="inline" /> {t("omni.editor.tagTab")}</span></>}>
+    <OmniEditorChrome title={t("omni.editor.tagTitle")} onConfirm={() => { onConfirm(); }} onCancel={onCancel} hint={<><span><ShortcutHint hint="Enter" variant="inline" /> {t("omni.editor.tagAdds")}</span><span><ShortcutHint hint="⇧Enter" variant="inline" /> {t("omni.editor.tagExcludes")}</span><span><ShortcutHint hint="Tab" variant="inline" /> {t("omni.editor.tagTab")}</span></>}>
       <input
         ref={inputRef}
-        className="omni-tag-search mono"
+        className="omni-tag-search"
         {...SEARCH_INPUT_ATTRS}
         placeholder={t("omni.editor.tagSearch")}
         value={q}
         onChange={(e) => {
-          setQ(e.target.value);
+          search(e.target.value);
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -132,14 +129,14 @@ export function TagEditor({
           const highlighted = hi >= 0 ? rows[hi] : undefined;
           if (e.key === "Enter" && e.shiftKey && highlighted) {
             e.preventDefault();
-            toggle(highlighted.path, true);
-            setQ("");
+            onChange(toggled(highlighted.path, true));
+            search("");
             return;
           }
           if ((e.key === "Enter" || e.key === ",") && highlighted) {
             e.preventDefault();
-            toggle(highlighted.path, false);
-            setQ("");
+            onChange(toggled(highlighted.path, false));
+            search("");
             return;
           }
           if (e.key === "Enter" && !highlighted) {
@@ -147,10 +144,9 @@ export function TagEditor({
             onConfirm();
             return;
           }
-          if ((e.key === "Tab" || e.key === " ") && highlighted && q.trim()) {
+          if (e.key === "Tab" || (e.key === " " && highlighted && q.trim())) {
             e.preventDefault();
-            toggle(highlighted.path, false);
-            onConfirm();
+            onConfirm(highlighted && q.trim() ? toggled(highlighted.path, false) : undefined);
           }
         }}
       />
@@ -171,8 +167,8 @@ export function TagEditor({
                 e.preventDefault();
               }}
               onClick={() => {
-                toggle(row.path, false);
-                setQ("");
+                onChange(toggled(row.path, false));
+                search("");
               }}
             >
               <span style={{ width: row.depth * 12 }} className="omni-tag-pad" />
@@ -193,7 +189,7 @@ export function TagEditor({
                   title={t("omni.editor.tagNot")}
                   onClick={(e) => {
                     e.stopPropagation();
-                    toggle(row.path, true);
+                    onChange(toggled(row.path, true));
                   }}
                 >
                   not
