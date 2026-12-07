@@ -136,6 +136,7 @@ export function WaveformView({
 
       const styles = getComputedStyle(canvas);
       const ink = styles.getPropertyValue("--color-wave-ink").trim();
+      const silenceInk = styles.getPropertyValue("--color-text-faint").trim() || ink;
       const bands = readSpectralBands(canvas);
       const laneHeight = height / lanes;
       const channels = Math.max(1, peaks.channels);
@@ -155,6 +156,7 @@ export function WaveformView({
           colored,
           bands,
           ink,
+          silenceInk,
           /* Columns keep per-bucket winner hues; gradient smooths them away. */
           style: "columns",
         });

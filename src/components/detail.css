@@ -564,8 +564,8 @@
 .selection-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .selection-actions .btn { flex: none; }
 
-.preview-splitter { position: absolute; z-index: 3; inset: -4px 0 auto; height: 8px; cursor: ns-resize; touch-action: none; }
-.preview-splitter::after { content: ""; position: absolute; left: calc(50% - 17px); top: 4px; width: 34px; height: 3px; border-radius: 2px; background: var(--color-text-dim-2); }
+.preview-splitter { position: absolute; z-index: 3; inset: 0 0 auto; height: 14px; cursor: ns-resize; touch-action: none; }
+.preview-splitter::after { content: ""; position: absolute; left: calc(50% - 17px); top: 6px; width: 34px; height: 3px; border-radius: 2px; background: var(--color-text-faint); }
 .preview-splitter:is(:hover, :focus-visible)::after { background: var(--color-focus); }
 
 .sample-inspector {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { paintWaveLane, syncCanvasSize } from "./drawWaveform";
 import type { SpectralBandColors } from "./spectralColor";
 
@@ -33,6 +33,17 @@ function fakePeaks(buckets: number): {
 const canvasOk =
   typeof document !== "undefined" &&
   document.createElement("canvas").getContext("2d") != null;
+
+it("uses the current theme's waveform ink for silent spectral buckets", () => {
+  const fillRect = vi.fn();
+  const ctx = { fillStyle: "", fillRect };
+  paintWaveLane(ctx as unknown as CanvasRenderingContext2D,
+    { peaks: [0, 0], colors: [0, 0, 0, 0], bucketCount: 1, channels: 1 },
+    { width: 1, midY: 10, ampScale: 10, channelIndex: 0, colored: true, bands, ink: "#667788", style: "columns" },
+  );
+  expect(fillRect).toHaveBeenCalledWith(0, 10, 1, 1);
+  expect(ctx.fillStyle).toBe("#667788");
+});
 
 describe.runIf(canvasOk)("drawWaveform", () => {
   it("syncCanvasSize only reallocates when size changes", () => {

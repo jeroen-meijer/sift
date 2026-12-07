@@ -11,6 +11,7 @@ import { type OutputDevice, type SampleRow, type SnapMode } from "../lib/ipc";
 import type { PeakData, WaveformView as WaveformMode } from "../lib/ipc";
 import { Popover } from "../ui/Popover";
 import { splitFilename } from "../lib/format";
+import { readLibraryWorkspace, saveLibraryWorkspace } from "../lib/workspace";
 import { TransportBar } from "./TransportBar";
 import { WaveformView, type Selection } from "./WaveformView";
 import { useRenderTiming } from "../lib/profile";
@@ -135,11 +136,15 @@ export const DetailPane = memo(function DetailPane({
   onOpenMenu,
 }: Props) {
   const { t } = useTranslation("library");
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState(() => readLibraryWorkspace().previewHeight);
   const [selectionOpen, setSelectionOpen] = useState(false);
   const resize = useRef<{ y: number; height: number } | null>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const setPreviewHeight = (next: number) => { setHeight(Math.min(window.innerHeight - 190, Math.max(136, next))); };
+  const setPreviewHeight = (next: number) => {
+    const height = Math.min(window.innerHeight - 190, Math.max(136, next));
+    setHeight(height);
+    saveLibraryWorkspace({ previewHeight: height });
+  };
   useRenderTiming("DetailPane");
   const durationSecs = useMemo(() => {
     const fromSample = (sample?.duration_ms ?? 0) / 1000;

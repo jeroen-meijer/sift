@@ -2,14 +2,15 @@ import type { OptionalColumn } from "./omni";
 
 /**
  * Content columns that participate in order / visibility. Fav stays outside.
- * `source` is fixed-width (like fav); the rest are resizable fr tracks.
+ * `source` is fixed-width (like fav); the rest have resizable tracks.
  */
 export type TableColumn = "name" | OptionalColumn;
 
 /** Columns the user can drag to resize (fav and source stay fixed). */
 export type ResizableColumn = Exclude<TableColumn, "source">;
 
-export type ColumnWidths = Record<ResizableColumn, number>;
+export type TrackWidths = Record<ResizableColumn, number>;
+export type ColumnWidths = TrackWidths & { unit?: "px"; compact?: TrackWidths };
 
 export const PLAY_COLUMN_WIDTH = 31;
 export const FAV_COLUMN_WIDTH = 34;
@@ -17,7 +18,8 @@ export const FAV_COLUMN_WIDTH = 34;
 export const SOURCE_COLUMN_WIDTH = 54;
 
 export const DEFAULT_COLUMN_WIDTHS: ColumnWidths = {
-  name: 720,
+  unit: "px",
+  name: 0,
   folder: 135,
   duration: 70,
   type: 58,
@@ -46,11 +48,12 @@ export function isResizableColumn(column: TableColumn): column is ResizableColum
   return column !== "source";
 }
 
-export function mergeColumnWidths(stored: Partial<ColumnWidths> | null | undefined): ColumnWidths {
-  const next = { ...DEFAULT_COLUMN_WIDTHS };
+function readTrackWidths(stored: Partial<TrackWidths> | null | undefined, legacy = false): TrackWidths {
+  const { unit: _unit, compact: _compact, ...next } = DEFAULT_COLUMN_WIDTHS;
   if (!stored) return next;
-  for (const key of Object.keys(DEFAULT_COLUMN_WIDTHS) as ResizableColumn[]) {
+  for (const key of Object.keys(MIN_COLUMN_WIDTHS) as ResizableColumn[]) {
     const value = stored[key];
+    if (key === "name" && (value === 0 || (value === 720 && legacy))) continue;
     if (typeof value === "number" && Number.isFinite(value)) {
       next[key] = Math.max(MIN_COLUMN_WIDTHS[key], Math.round(value));
     }
@@ -58,19 +61,22 @@ export function mergeColumnWidths(stored: Partial<ColumnWidths> | null | undefin
   return next;
 }
 
+export function mergeColumnWidths(stored: Partial<ColumnWidths> | null | undefined): ColumnWidths {
+  return {
+    ...readTrackWidths(stored, stored?.unit !== "px"),
+    unit: "px",
+    ...(stored?.compact && { compact: readTrackWidths(stored.compact) }),
+  };
+}
+
 export function clampColumnWidth(column: ResizableColumn, width: number): number {
   return Math.max(MIN_COLUMN_WIDTHS[column], Math.round(width));
 }
 
-/**
- * CSS grid track list for the sample table. Stored widths are relative weights
- * (`fr`), floored by each column's min px so a wide pane scales columns
- * together instead of parking leftover space in a trailing absorber.
- * Source uses a fixed px track like fav.
- */
+/** A zero Name width fills the available space until the user resizes a track. */
 export function columnGridTemplate(
   columns: readonly TableColumn[],
-  widths: ColumnWidths,
+  widths: TrackWidths,
 ): string {
   const parts = [`${String(PLAY_COLUMN_WIDTH)}px`];
   for (const column of columns) {
@@ -79,15 +85,15 @@ export function columnGridTemplate(
       continue;
     }
     const min = MIN_COLUMN_WIDTHS[column];
-    const weight = Math.max(1, widths[column]);
-    parts.push(`minmax(${String(min)}px, ${String(weight)}fr)`);
+    parts.push(column === "name" && widths.name === 0 ? `minmax(${String(min)}px, 1fr)` : `${String(clampColumnWidth(column, widths[column]))}px`);
   }
+  parts.push(widths.name === 0 ? "0px" : "minmax(0, 1fr)");
   parts.push(`${String(FAV_COLUMN_WIDTH)}px`);
   return parts.join(" ");
 }
 
 
-export function minimumTableWidth(columns: readonly TableColumn[]): number {
-  return PLAY_COLUMN_WIDTH + FAV_COLUMN_WIDTH + (columns.length + 1) * 6 + 12
-    + columns.reduce((width, column) => width + (column === "source" ? SOURCE_COLUMN_WIDTH : MIN_COLUMN_WIDTHS[column]), 0);
+export function minimumTableWidth(columns: readonly TableColumn[], widths: TrackWidths): number {
+  return PLAY_COLUMN_WIDTH + FAV_COLUMN_WIDTH + (columns.length + 2) * 6 + 12
+    + columns.reduce((width, column) => width + (column === "source" ? SOURCE_COLUMN_WIDTH : clampColumnWidth(column, widths[column])), 0);
 }

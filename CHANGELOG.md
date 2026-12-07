@@ -8,6 +8,8 @@
 - feat(audio): resize the waveform preview and save a selected clip as a WAV
 - feat(tags): create tags in the tree, drag to reorder them, and apply assignments to multiple samples in one edit
 - feat(settings): browse preferences by category and read available update notes in About
+- feat(workspace): restore search, folder scope, window layout, and waveform height between launches
+- fix(library): keep column borders under the pointer while resizing and move columns only on drop
 
 ## 0.5.3
 

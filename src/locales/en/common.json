@@ -105,13 +105,13 @@
     "processingCount": "{{done}}",
     "onlineOnly": "Online only",
     "indexed": "Library indexed",
-    "samples_one": "{{count}} sample",
-    "samples_other": "{{count}} samples",
+    "samples_one": "{{formatted}} sample",
+    "samples_other": "{{formatted}} samples",
     "completed": "Processing complete",
     "scanning": "Scanning folders",
     "waiting": "Awaiting review",
-    "waitingFiles_one": "{{count}} new file",
-    "waitingFiles_other": "{{count}} new files"
+    "waitingFiles_one": "{{formatted}} new file",
+    "waitingFiles_other": "{{formatted}} new files"
   },
   "menu": {
     "open": "Open",

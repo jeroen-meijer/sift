@@ -5,6 +5,8 @@ import { afterEach } from "vitest";
 // Vitest runs without globals, so Testing Library's auto-cleanup never registers.
 afterEach(cleanup);
 
+Object.defineProperty(HTMLElement.prototype, "setPointerCapture", { configurable: true, value: () => undefined });
+
 // jsdom has no ResizeObserver; the virtualizer and the waveform well both want one.
 globalThis.ResizeObserver = class {
   observe() {

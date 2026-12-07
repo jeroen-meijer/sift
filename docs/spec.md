@@ -128,6 +128,7 @@ Priority: Must · Should · Open · Later
 - Must: Inline row waveforms, toggleable; default on.
 - Must: Default columns show Name, BPM, Key, Waveform, and Time next to play and favorite controls. The results header menu controls optional columns, including type, tags, folder, source, and available file dates. Keep the Splice icon for samples from Splice.
 - Must: Keep the folder sidebar and docked sample inspector separate from the results and preview. Compact view fits beside a DAW and keeps folder scope, search, preview, and sample actions available.
+- Must: Reopen the last search, folder scope, Favorites filter, inspector state, and preview height. Remember window position and size in Full and Compact view independently.
 - Must: Selecting a row updates the detail/preview surface.
 - Must: Row waveforms are interactive: click plays from that position; hover shows a light/white vertical cursor at the play-from point.
 - Should: Lazy/downsample waveforms so large result sets stay usable. Peakfile format and renderer are an engineering choice.

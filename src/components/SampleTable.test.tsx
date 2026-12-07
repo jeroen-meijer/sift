@@ -177,12 +177,34 @@ describe("SampleTable", () => {
 
     fireEvent.pointerDown(typeBtn, { button: 0, clientX: 250, clientY: 10 });
     fireEvent.pointerMove(window, { clientX: 80, clientY: 10 });
+    expect(onColumnOrderChange).not.toHaveBeenCalled();
+    expect(container.querySelector(".column-drop-line")).toBeInTheDocument();
     fireEvent.pointerUp(window, { button: 0, clientX: 80, clientY: 10 });
 
     expect(onSort).not.toHaveBeenCalled();
     expect(onColumnOrderChange).toHaveBeenCalled();
     const next = onColumnOrderChange.mock.calls[0]?.[0] as string[];
     expect(next[0]).toBe("type");
+  });
+
+  it("keeps a held resize handle still, previews the exact delta, and commits once", () => {
+    const onColumnWidthsChange = vi.fn();
+    const onSort = vi.fn();
+    const { container } = renderTable({ onColumnWidthsChange, onSort });
+    const header = container.querySelector('[data-col="bpm"]');
+    if (!header) throw new Error("Missing BPM column");
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: 46 }));
+    const handle = screen.getByRole("button", { name: "Resize BPM column" });
+    const grid = container.querySelector(".sample-table-header");
+    const initial = grid?.getAttribute("style");
+    fireEvent.pointerDown(handle, { button: 0, clientX: 120, pointerId: 1 });
+    expect(grid?.getAttribute("style")).toBe(initial);
+    fireEvent.pointerMove(window, { clientX: 155, pointerId: 1 });
+    expect(grid?.getAttribute("style")).toContain("81px");
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(window, { clientX: 155, pointerId: 1 });
+    expect(onColumnWidthsChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ bpm: 81 }));
+    expect(onSort).not.toHaveBeenCalled();
   });
 
   it("shows the tag path, not the leaf name", () => {

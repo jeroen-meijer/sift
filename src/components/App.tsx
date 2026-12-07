@@ -18,6 +18,8 @@ import { loadLibrary } from "../lib/loadLibrary";
 import { revealMainWindow } from "../lib/revealWindow";
 import { shellMode } from "../lib/shellMode";
 import { useSettings } from "../lib/useSettings";
+import { useWorkspaceWindow } from "../lib/useWorkspaceWindow";
+import { readLibraryWorkspace, saveLibraryWorkspace } from "../lib/workspace";
 import { bootMark, warmProfile } from "../lib/profile";
 import { applyTheme } from "../theme";
 import { groupByFolder } from "../lib/askIndex";
@@ -64,7 +66,10 @@ export function App() {
   const { settings, set: setSetting, setAnalysisRange, loaded } = useSettings();
 
   const [tagFilterRequest, setTagFilterRequest] = useState<{ path: string } | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(() => readLibraryWorkspace().inspectorOpen);
+  const workspaceWindow = useWorkspaceWindow();
+  const windowReady = workspaceWindow.ready;
+  useEffect(() => { saveLibraryWorkspace({ inspectorOpen }); }, [inspectorOpen]);
   const [view, setView] = useState<View>("library");
   /** null until the first db_stats round-trip. Not the same as zero roots. */
   const [bootFailed, setBootFailed] = useState(false);
@@ -106,10 +111,10 @@ export function App() {
 
   /* Window starts hidden (tauri.conf visible:false). Show after shellMode leaves boot. */
   useLayoutEffect(() => {
-    if (mode === "boot" && !(loaded && bootFailed)) return;
+    if (!windowReady || (mode === "boot" && !(loaded && bootFailed))) return;
     bootMark("fe.ready", `mode=${mode}`);
     void revealMainWindow();
-  }, [mode, loaded, bootFailed]);
+  }, [mode, loaded, bootFailed, windowReady]);
 
   useEffect(() => {
     void warmProfile();
@@ -304,6 +309,9 @@ export function App() {
   return (
     <div className="app-shell">
       <TitleBar
+        compact={workspaceWindow.compact}
+        resizing={workspaceWindow.resizing}
+        onToggleCompact={workspaceWindow.toggle}
         inLibrary={mode === "library"}
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => { setInspectorOpen((value) => !value); }}

@@ -13,13 +13,14 @@ export const StatusBar = memo(function StatusBar({ fileCount, waiting, compact =
   if (compact && !work && waiting === 0) return null;
   const label = t(work?.completed ? "statusBar.completed" : work?.total === 0 ? "statusBar.scanning"
     : work ? "statusBar.processing" : waiting > 0 ? "statusBar.waiting" : "statusBar.indexed");
+  const count = waiting || fileCount;
   const detail = work
     ? work.total > 0
       ? t("statusBar.processingProgress", { done: formatCount(work.done), total: formatCount(work.total) })
       : t("statusBar.processingCount", { done: formatCount(work.done) })
-    : t(waiting ? "statusBar.waitingFiles" : "statusBar.samples", { count: waiting || fileCount });
+    : t(waiting ? "statusBar.waitingFiles" : "statusBar.samples", { count, formatted: formatCount(count) });
   return (
-    <div className={`statusbar${compact ? " statusbar-compact" : ""}`}>
+    <div className={`statusbar${compact ? " statusbar-compact" : ""}${work ? " statusbar-working" : ""}`}>
       <PulseIcon size={16} aria-hidden />
       <div className="statusbar-copy">
         <span role="status">{label}</span>

@@ -14,10 +14,12 @@ import { useTranslation } from "react-i18next";
 import {
   clampColumnWidth,
   columnGridTemplate,
+  DEFAULT_COLUMN_WIDTHS,
   isResizableColumn,
   type ColumnWidths,
   type ResizableColumn,
   type TableColumn,
+  type TrackWidths,
 } from "../lib/columnWidths";
 import {
   dropIndexFromClientX,
@@ -157,30 +159,36 @@ export const SampleTable = memo(function SampleTable({
     column: ResizableColumn;
     startX: number;
     startWidth: number;
+    pointerId: number;
+    baseline: TrackWidths;
+    draft: TrackWidths | null;
+    compact: boolean;
   } | null>(null);
   const reorderRef = useRef<{
     column: TableColumn;
     startX: number;
     active: boolean;
-    sortable: boolean;
+    pointerId: number;
+    drop: number;
+    visible: TableColumn[];
+    rects: ReturnType<typeof measureColRects>;
   } | null>(null);
-  const widthsRef = useRef(columnWidths);
-  widthsRef.current = columnWidths;
+  const savedWidthsRef = useRef(columnWidths);
+  savedWidthsRef.current = columnWidths;
   const orderRef = useRef(columnOrder);
   orderRef.current = columnOrder;
   const flipBeforeRef = useRef<Map<HTMLElement, number> | null>(null);
 
-  const [draftOrder, setDraftOrder] = useState<TableColumn[] | null>(null);
-  const draftOrderRef = useRef<TableColumn[] | null>(null);
-  draftOrderRef.current = draftOrder;
-  const effectiveOrder = draftOrder ?? mergeColumnOrder(columnOrder);
+  const [draftWidths, setDraftWidths] = useState<TrackWidths | null>(null);
+  const [dropLine, setDropLine] = useState<number | null>(null);
+  const effectiveOrder = mergeColumnOrder(columnOrder);
   const narrow = useSyncExternalStore(subscribeNarrowTable, isNarrowTable);
+  const layoutWidths: ColumnWidths = narrow ? columnWidths.compact ?? DEFAULT_COLUMN_WIDTHS : columnWidths;
   const columns = visibleOrderedColumns(effectiveOrder, hiddenColumns).filter((column) =>
     !narrow || (column !== "bpm" && column !== "key"));
-  const minWidth = minimumTableWidth(columns);
+  const effectiveWidths = draftWidths ?? layoutWidths;
+  const minWidth = minimumTableWidth(columns, effectiveWidths);
   const showWaveforms = !hiddenColumns.has("wave");
-  const columnsRef = useRef(columns);
-  columnsRef.current = columns;
   const orderKey = effectiveOrder.join(",");
 
   const virtualizer = useVirtualizer({
@@ -382,38 +390,42 @@ export const SampleTable = memo(function SampleTable({
     playColumnFlip(root, before);
   }, [orderKey]);
 
-  /* Clear draft once the parent has caught up with the committed order. */
-  useEffect(() => {
-    if (draftOrder && ordersEqual(draftOrder, mergeColumnOrder(columnOrder))) {
-      setDraftOrder(null);
-    }
-  }, [columnOrder, draftOrder]);
-
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag) return;
+      if (drag?.pointerId !== e.pointerId) return;
       const next = clampColumnWidth(drag.column, drag.startWidth + (e.clientX - drag.startX));
-      onColumnWidthsChange({ ...widthsRef.current, [drag.column]: next });
+      if (next === drag.startWidth && !drag.draft) return;
+      drag.draft = { ...drag.baseline, [drag.column]: next };
+      setDraftWidths(drag.draft);
     };
-    const onUp = () => {
+    const end = (event: Event) => {
+      const drag = dragRef.current;
+      if (!drag || (event instanceof PointerEvent && event.pointerId !== drag.pointerId)) return;
       dragRef.current = null;
+      if (event.type === "pointerup" && drag.draft && drag.draft[drag.column] !== drag.startWidth) {
+        const savedWidths = savedWidthsRef.current;
+        onColumnWidthsChange(drag.compact ? { ...savedWidths, compact: drag.draft } : { ...savedWidths, ...drag.draft });
+      }
+      setDraftWidths(null);
       document.body.classList.remove("col-resizing");
     };
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
     return () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
     };
   }, [onColumnWidthsChange]);
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const session = reorderRef.current;
-      if (!session) return;
+      if (session?.pointerId !== e.pointerId) return;
       const dx = e.clientX - session.startX;
       if (!session.active) {
         if (Math.abs(dx) < REORDER_THRESHOLD_PX) return;
@@ -422,74 +434,96 @@ export const SampleTable = memo(function SampleTable({
       }
 
       const header = headerRef.current;
-      const table = tableRef.current;
-      if (!header || !table) return;
-
-      const visible = columnsRef.current;
-      const rects = measureColRects(header);
-      const drop = dropIndexFromClientX(visible, session.column, e.clientX, rects);
-      const current = draftOrderRef.current ?? mergeColumnOrder(orderRef.current);
-      const next = reorderByVisibleDrop(current, visible, session.column, drop);
-      if (ordersEqual(next, current)) return;
-
-      flipBeforeRef.current = measureAllColLefts(table);
-      draftOrderRef.current = next;
-      setDraftOrder(next);
+      if (!header) return;
+      const x = e.clientX - header.getBoundingClientRect().left;
+      session.drop = dropIndexFromClientX(session.visible, session.column, x, session.rects);
+      if (session.drop === session.visible.indexOf(session.column)) { setDropLine(null); return; }
+      const others = session.visible.filter((column) => column !== session.column);
+      const before = others[session.drop];
+      const previous = others[session.drop - 1];
+      const edge = before ? session.rects.get(before)?.left : previous ? session.rects.get(previous)?.right : undefined;
+      setDropLine(edge ?? null);
     };
 
-    const onUp = () => {
+    const end = (event: Event) => {
       const session = reorderRef.current;
+      if (!session || (event instanceof PointerEvent && event.pointerId !== session.pointerId)) return;
       reorderRef.current = null;
       document.body.classList.remove("col-reordering");
-      if (!session) return;
+      setDropLine(null);
+      if (event.type !== "pointerup") return;
 
       if (!session.active) {
-        if (session.sortable && SORTABLE.has(session.column)) {
+        if (SORTABLE.has(session.column)) {
           onSort(session.column as SortColumn);
         }
         return;
       }
 
-      const committed = draftOrderRef.current ?? mergeColumnOrder(orderRef.current);
-      if (!ordersEqual(committed, mergeColumnOrder(orderRef.current))) {
+      const current = mergeColumnOrder(orderRef.current);
+      if (session.drop === session.visible.indexOf(session.column)) return;
+      const committed = reorderByVisibleDrop(current, session.visible, session.column, session.drop);
+      if (!ordersEqual(committed, current)) {
+        if (tableRef.current) flipBeforeRef.current = measureAllColLefts(tableRef.current);
         onColumnOrderChange(committed);
       }
     };
 
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
     return () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
     };
   }, [onColumnOrderChange, onSort]);
 
-  const template = columnGridTemplate(columns, columnWidths);
+  const template = columnGridTemplate(columns, effectiveWidths);
 
   const startResize = (column: ResizableColumn, e: React.PointerEvent) => {
+    if (e.button !== 0 || reorderRef.current || dragRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    /* Measure the rendered track width. Stored values are fr weights, not px. */
     const header = headerRef.current?.querySelector<HTMLElement>(`[data-col="${column}"]`);
     const rendered = header?.getBoundingClientRect().width;
+    const startWidth = clampColumnWidth(column, rendered ?? layoutWidths[column]);
+    const { unit: _unit, compact: _compact, ...baseline } = layoutWidths;
+    if (baseline.name === 0) {
+      const nameWidth = headerRef.current?.querySelector('[data-col="name"]')?.getBoundingClientRect().width;
+      baseline.name = clampColumnWidth("name", nameWidth ?? 0);
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       column,
       startX: e.clientX,
-      startWidth: rendered != null && rendered > 0 ? rendered : widthsRef.current[column],
+      startWidth,
+      baseline,
+      draft: null,
+      pointerId: e.pointerId,
+      compact: narrow,
     };
     document.body.classList.add("col-resizing");
   };
 
   const startReorder = (column: TableColumn, e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    const header = headerRef.current;
+    if (e.button !== 0 || dragRef.current || reorderRef.current || !header) return;
     e.preventDefault();
+    const origin = header.getBoundingClientRect().left;
+    const rects = measureColRects(header);
+    for (const rect of rects.values()) { rect.left -= origin; rect.right -= origin; }
+    e.currentTarget.setPointerCapture(e.pointerId);
     reorderRef.current = {
       column,
       startX: e.clientX,
       active: false,
-      sortable: SORTABLE.has(column),
+      pointerId: e.pointerId,
+      drop: columns.indexOf(column),
+      visible: columns,
+      rects,
     };
   };
 
@@ -535,10 +569,7 @@ export const SampleTable = memo(function SampleTable({
             onPointerDown={(e) => {
               startReorder(column, e);
             }}
-            onClick={(e) => {
-              /* Sort is handled on pointerup so drag can suppress it. */
-              e.preventDefault();
-            }}
+            onClick={(e) => { if (e.detail === 0) onSort(column as SortColumn); }}
           >
             {label}
             {active ? (
@@ -598,7 +629,8 @@ export const SampleTable = memo(function SampleTable({
       >
         <span />
         {columns.map((column) => renderHeader(column))}
-        <span aria-hidden />
+        <span aria-hidden className="column-end" />
+        {dropLine != null ? <span className="column-drop-line" aria-hidden style={{ left: dropLine }} /> : null}
       </div>
       </div>
 

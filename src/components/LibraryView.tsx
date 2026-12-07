@@ -1,4 +1,5 @@
 import { save } from "@tauri-apps/plugin-dialog";
+import { readLibraryWorkspace, saveLibraryWorkspace } from "../lib/workspace";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -101,7 +102,8 @@ export function LibraryView({
 }: Props) {
   const { t } = useTranslation("library");
   useRenderTiming("LibraryView");
-  const [omni, setOmni] = useState<OmniState>(EMPTY_OMNI);
+  const [savedWorkspace] = useState(readLibraryWorkspace);
+  const [omni, setOmni] = useState<OmniState>(savedWorkspace.search);
   const lastTags = useRef(tags);
   useEffect(() => {
     const old = lastTags.current;
@@ -130,7 +132,11 @@ export function LibraryView({
   const [draftFilterOptions, setDraftFilterOptions] = useState<{ halfDouble: boolean; relativeKey: boolean } | null>(null);
   const halfDouble = draftFilterOptions?.halfDouble ?? settings.half_double_bpm;
   const relativeKey = draftFilterOptions?.relativeKey ?? settings.relative_key;
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(savedWorkspace.favoritesOnly);
+  useEffect(() => {
+    if (editorKind == null) saveLibraryWorkspace({ search: omni, favoritesOnly });
+    else saveLibraryWorkspace({ favoritesOnly });
+  }, [omni, favoritesOnly, editorKind]);
   const hiddenColumns = useMemo(() => {
     const hidden = new Set(OPTIONAL_COLUMNS.filter((column) => column !== "wave" && settings.hidden_columns.includes(column)));
     if (!settings.row_waveforms) hidden.add("wave");

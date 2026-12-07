@@ -259,7 +259,8 @@
   border-radius: 6px;
   background: var(--color-control);
   color: var(--color-text);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 

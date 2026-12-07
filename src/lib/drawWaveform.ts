@@ -63,6 +63,7 @@ export function paintWaveLane(
     colored: boolean;
     bands: SpectralBandColors;
     ink: string;
+    silenceInk?: string;
     style?: WavePaintStyle;
     /** Max gradient stops when style is `gradient`. */
     maxColorStops?: number;
@@ -87,10 +88,11 @@ function paintGradientEnvelope(
     colored: boolean;
     bands: SpectralBandColors;
     ink: string;
+    silenceInk?: string;
     maxColorStops?: number;
   },
 ): void {
-  const { width, midY, ampScale, channelIndex, colored, bands, ink } = opts;
+  const { width, midY, ampScale, channelIndex, colored, bands, ink, silenceInk = ink } = opts;
   const maxStops = opts.maxColorStops ?? 48;
   const { peaks, colors, bucketCount, channels } = lane;
   if (bucketCount <= 0 || width <= 0) return;
@@ -122,12 +124,11 @@ function paintGradientEnvelope(
     const stopLast = Math.max(1, stops - 1);
     for (let s = 0; s < stops; s++) {
       const i = stops === 1 ? 0 : Math.round((s / stopLast) * last);
-      const [r, g, b] = blendSpectralRgb(bucketWeights(colors, i), bands);
-      gradient.addColorStop(s / stopLast, `rgb(${String(r)} ${String(g)} ${String(b)})`);
+      gradient.addColorStop(s / stopLast, paintSpectralColor(bucketWeights(colors, i), bands, silenceInk));
     }
     ctx.fillStyle = gradient;
   } else {
-    ctx.fillStyle = colored ? "#6a6d80" : ink;
+    ctx.fillStyle = ink;
   }
   ctx.fill();
 }
@@ -143,9 +144,10 @@ function paintColumns(
     colored: boolean;
     bands: SpectralBandColors;
     ink: string;
+    silenceInk?: string;
   },
 ): void {
-  const { width, midY, ampScale, channelIndex, colored, bands, ink } = opts;
+  const { width, midY, ampScale, channelIndex, colored, bands, ink, silenceInk = ink } = opts;
   const { bucketCount, colors } = lane;
   if (bucketCount <= 0 || width <= 0) return;
 
@@ -160,14 +162,15 @@ function paintColumns(
     const top = midY - sample.max * ampScale;
     const bot = midY - sample.min * ampScale;
     const h = Math.max(1, bot - top);
-    if (hasColors) {
-      const [r, g, b] = blendSpectralRgb(sample.weights, bands);
-      ctx.fillStyle = `rgb(${String(r)} ${String(g)} ${String(b)})`;
-    } else {
-      ctx.fillStyle = colored ? "#6a6d80" : ink;
-    }
+    ctx.fillStyle = hasColors ? paintSpectralColor(sample.weights, bands, silenceInk) : ink;
     ctx.fillRect(c, top, 1, h);
   }
+}
+
+function paintSpectralColor(weights: BandWeights, bands: SpectralBandColors, ink: string): string {
+  if (weights.every((weight) => weight === 0)) return ink;
+  const [r, g, b] = blendSpectralRgb(weights, bands);
+  return `rgb(${String(r)} ${String(g)} ${String(b)})`;
 }
 
 /** Resize backing store only when the CSS pixel size or DPR changed. */

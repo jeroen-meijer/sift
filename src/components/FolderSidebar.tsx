@@ -38,7 +38,6 @@ interface Props {
   onFolderAction: (action: FolderAction, folder: FolderNode) => void;
 }
 
-/** Matches `.tree-row { height: 23px }` in library.css (roots included). */
 const FOLDER_ROW_HEIGHT = 32;
 /** Short ease-out open/close; skip when too many rows change at once. */
 const TREE_ANIM_MS = 200;
@@ -413,8 +412,6 @@ export const FolderSidebar = memo(function FolderSidebar({
                     style={{
                       position: 'absolute',
                       top: 0,
-                      left: 0,
-                      width: '100%',
                       height: h,
                       opacity,
                       transform: `translateY(${String(virtual.start)}px)`,
