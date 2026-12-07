@@ -275,7 +275,15 @@
 .omni-scope .popover { max-height: min(390px, 60dvh); overflow: auto; }
 .scope-button, .filter-trigger, .omni-icon-btn { background: var(--color-control); border-color: var(--color-border); }
 .filter-trigger strong { color: var(--color-accent-highlight); }
-.omni-filters .popover { display: grid; gap: 5px; }
+.omni-filters .popover { width: min(268px, calc(100vw - 24px)); max-height: min(310px, 70dvh); }
+.omni-filter-menu > header { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; }
+.omni-filter-menu > header strong { font-size: 14px; }
+.omni-filter-row { display: flex; align-items: center; gap: 3px; }
+.omni-filter-edit { flex: 1; min-width: 0; min-height: 34px; padding: 6px; gap: 7px; color: var(--color-text-secondary); }
+.omni-filter-edit > svg { flex: none; }
+.omni-filter-caption { display: grid; gap: 2px; min-width: 0; flex: 1; text-align: start; }
+.omni-filter-caption small { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.omni-filter-clear { flex: none; }
 .omni-results { position: relative; }
 .compact-live-filter { display: none; }
 .omni-chip-strip { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; max-width: calc(100% - 65px); overflow: auto hidden; align-items: center; scrollbar-width: none; }

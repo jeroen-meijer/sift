@@ -55,10 +55,10 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
   const dragged = useRef<number | null>(null);
 
   const flat = useMemo(() => flattenTags(tags), [tags]);
-  const byId = useMemo(() => new Map(flat.map(({ node }) => [node.id, node])), [flat]);
-  const selected = selectedId == null ? null : byId.get(selectedId) ?? null;
+  const rowsById = useMemo(() => new Map(flat.map((row) => [row.node.id, row])), [flat]);
+  const selected = selectedId == null ? null : rowsById.get(selectedId)?.node ?? null;
   const edited = draft ?? (selected ? draftOf(selected) : null);
-  const parent = edited?.parentId != null ? byId.get(edited.parentId) : undefined;
+  const parent = edited?.parentId != null ? rowsById.get(edited.parentId) : undefined;
   const dirty = Boolean(draft && selected && (
     draft.name !== selected.name || draft.color !== selected.color || draft.parentId !== selected.parent_id
   ));
@@ -68,16 +68,17 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
     let ancestor = node.parent_id;
     while (ancestor != null) {
       if (collapsed.has(ancestor)) return false;
-      ancestor = byId.get(ancestor)?.parent_id ?? null;
+      ancestor = rowsById.get(ancestor)?.node.parent_id ?? null;
     }
     return true;
   });
   const targets = confirmDelete ? flattenTags([confirmDelete]).map(({ node }) => node) : [];
-  const siblingsAt = (parentId: number | null) => parentId == null ? tags : byId.get(parentId)?.children ?? [];
+  const siblingsAt = (parentId: number | null) => parentId == null ? tags : rowsById.get(parentId)?.node.children ?? [];
   const siblings = selected ? siblingsAt(selected.parent_id) : [];
   const selectedPosition = siblings.findIndex(({ id }) => id === selectedId);
-  const destinationPath = edited ? [parent?.path, edited.name].filter(Boolean).join("/") : "";
-  const palette = edited ? tagPalette(destinationPath, edited.color ?? parent?.color) : null;
+  const destinationPath = edited ? [parent?.node.path, edited.name].filter(Boolean).join("/") : "";
+  const effectiveColor = edited?.color ?? parent?.effectiveColor;
+  const palette = edited ? tagPalette(destinationPath, effectiveColor) : null;
 
   const run = async (action: () => Promise<unknown>, done?: () => void) => {
     if (working) return;
@@ -128,7 +129,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
 
   const create = () => {
     if (!creating?.name.trim()) return;
-    const prefix = creating.parentId == null ? "" : byId.get(creating.parentId)?.path ?? "";
+    const prefix = creating.parentId == null ? "" : rowsById.get(creating.parentId)?.node.path ?? "";
     const path = [prefix, creating.name.trim()].filter(Boolean).join("/");
     void run(async () => {
       const node = await ipc.createTag(path, null);
@@ -158,7 +159,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
   const commitDrop = (event: DragEvent) => {
     event.preventDefault();
     if (drop) {
-      const source = byId.get(drop.id);
+      const source = rowsById.get(drop.id)?.node;
       if (source) void run(() => ipc.updateTag(source.id, { ...draftOf(source), parentId: drop.parentId, position: drop.position }), () => {
         if (drop.place === "inside") setCollapsed((previous) => {
           const next = new Set(previous);
@@ -189,7 +190,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
 
   return (
     <>
-      <Dialog width={880} label={t("title")} bare className="settings-dialog tag-manager-dialog" onClose={onClose}
+      <Dialog width={792} label={t("title")} bare className="settings-dialog tag-manager-dialog" onClose={onClose}
         onBeforeClose={() => {
           if (creating) { setCreating(null); return false; }
           if (dirty || working) { guard(onClose); return false; }
@@ -209,7 +210,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
               if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
               setDrop(null);
             }}>
-              {visible.map(({ node, depth }) => (
+              {visible.map(({ node, depth, effectiveColor }) => (
                 <div key={node.id}>
                   {renderGap(node.id, true)}
                   <div className={`tag-catalog-row${drop?.target === node.id && drop.place === "inside" ? " receiving" : ""}`}
@@ -222,7 +223,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                     }}
                     onDragEnd={endDrag}
                     onDragOver={(event) => {
-                      const source = dragged.current == null ? null : byId.get(dragged.current);
+                      const source = dragged.current == null ? null : rowsById.get(dragged.current)?.node;
                       if (!source) return;
                       const bounds = event.currentTarget.getBoundingClientRect();
                       const part = (event.clientY - bounds.top) / bounds.height;
@@ -244,7 +245,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                     ) : <span className="tag-tree-caret" aria-hidden />}
                     <button className="tag-catalog-name" type="button" aria-pressed={selectedId === node.id}
                       onClick={() => { pick(node); }}>
-                      <span className="tree-dot" style={{ background: tagPalette(node.path, node.color).dot }} />
+                      <span className="tree-dot" style={{ background: tagPalette(node.path, effectiveColor).dot }} />
                       <span>{needle ? node.path : node.name}</span><small>{node.sample_count}</small>
                     </button>
                     <button type="button" className="btn-icon tag-child-add" aria-label={t("list.new.inside", { name: node.name })}
@@ -285,7 +286,8 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                 <div className="tag-editor-field tag-parent-field">
                   <label>{t("editor.parent.label")}</label>
                   <button type="button" className="input" aria-expanded={parentOpen} onClick={() => { setParentOpen((open) => !open); }}>
-                    {parent?.path ?? t("editor.parent.none")}
+                    {parent?.node.path ?? t("editor.parent.none")}
+                    <CaretRightIcon size={13} className="tag-parent-caret" aria-hidden />
                   </button>
                   {parentOpen ? (
                     <Popover label={t("editor.parent.label")} align="left" onClose={() => { setParentOpen(false); }}>
@@ -300,7 +302,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                           setParentOpen(false);
                           setParentFilter("");
                         }}>
-                          {node ? <span className="tree-dot" style={{ background: tagPalette(node.path, node.color).dot }} /> : null}
+                          {node ? <span className="tree-dot" style={{ background: tagPalette(node.path, rowsById.get(node.id)?.effectiveColor).dot }} /> : null}
                           {node?.path ?? t("editor.parent.none")}
                         </button>
                       ))}
@@ -313,7 +315,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                   <button type="button" className="tag-swatch-inherit" aria-pressed={edited.color == null}
                     onClick={() => { setDraft({ ...edited, color: null }); }}>
                     <span className="tag-swatch-ghost" style={{ background: palette.dot }} />
-                    {parent ? t("editor.color.inheritFrom", { parent: parent.name }) : t("editor.color.inheritNone")}
+                    {parent ? t("editor.color.inheritFrom", { parent: parent.node.name }) : t("editor.color.inheritNone")}
                   </button>
                   <div className="tag-swatch-row">
                     {tagSwatchChoices().map(({ css, storedHex }) => (
@@ -325,7 +327,7 @@ export function TagManagerView({ tags, onRefresh, onClose, onFilter }: Props) {
                 </div>
                 <div className="tag-editor-preview">
                   {t("editor.color.preview")}
-                  <TagPill path={destinationPath} color={edited.color ?? parent?.color} />
+                  <TagPill path={destinationPath} color={effectiveColor} />
                 </div>
                 <div className="tag-order" aria-label={t("editor.order")}>
                   <span>{t("editor.order")}</span>

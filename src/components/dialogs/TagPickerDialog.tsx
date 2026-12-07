@@ -48,7 +48,7 @@ export function TagPickerDialog({ tags, targets, onApply, onClose }: Props) {
       <input className="input" value={filter} placeholder={t("tagsDialog.filterPlaceholder")}
         aria-label={t("tagsDialog.filterPlaceholder")} autoFocus onChange={(event) => { setFilter(event.target.value); }} />
       <div className="tag-picker-list">
-        {rows.map(({ node, depth }) => {
+        {rows.map(({ node, depth, effectiveColor }) => {
           const count = assigned.get(node.id) ?? 0;
           const original = count === targets.length ? true : count === 0 ? false : null;
           const value = edits.get(node.id) ?? original;
@@ -61,7 +61,7 @@ export function TagPickerDialog({ tags, targets, onApply, onClose }: Props) {
                   return next;
                 });
               }}>
-                <span className="tree-dot" style={{ background: tagPalette(node.path, node.color).dot }} />
+                <span className="tree-dot" style={{ background: tagPalette(node.path, effectiveColor).dot }} />
                 <span>{needle ? node.path : node.name}</span>
               </Checkbox>
             </div>

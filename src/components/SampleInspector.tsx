@@ -31,9 +31,8 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
     const onSample = new Set(sample.tags.map((tag) => tag.id));
     const needle = tagFilter.trim().toLowerCase();
     return flattenTags(allTags)
-      .map(({ node }) => node)
-      .filter((node) => !onSample.has(node.id))
-      .filter((node) => !needle || node.path.toLowerCase().includes(needle));
+      .filter(({ node }) => !onSample.has(node.id))
+      .filter(({ node }) => !needle || node.path.toLowerCase().includes(needle));
   }, [allTags, sample, tagFilter]);
 
   const displayPath = useMemo(
@@ -144,7 +143,7 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
                     {tagFilter.trim() ? t("detail.tagFilter.empty") : t("detail.noMoreTags")}
                   </div>
                 ) : (
-                  available.map((node) => (
+                  available.map(({ node, effectiveColor }) => (
                     <button
                       key={node.id}
                       type="button"
@@ -156,7 +155,7 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
                     >
                       <span
                         className="tree-dot"
-                        style={{ background: tagPalette(node.path, node.color).dot }}
+                        style={{ background: tagPalette(node.path, effectiveColor).dot }}
                       />
                       {node.path}
                     </button>

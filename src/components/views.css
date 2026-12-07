@@ -367,17 +367,18 @@
   border-radius: 4px;
 }
 
-.tag-editor { min-height: 0; overflow: auto; padding: 20px; }
+.tag-editor { min-width: 0; min-height: 0; overflow: auto; padding: 20px; display: flex; flex-direction: column; }
 .tag-editor h2 { margin: 0 0 8px; overflow-wrap: anywhere; font-size: 19px; }
 .tag-editor-empty { margin: 0; font-size: 13px; color: var(--color-text-muted); }
-.tag-editor-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-muted); margin-bottom: 14px; }
-.tag-editor-field { display: grid; gap: 6px; margin-bottom: 12px; }
+.tag-editor-summary { display: grid; justify-items: start; gap: 5px; color: var(--color-text-muted); margin-bottom: 14px; }
+.tag-editor-field { display: grid; gap: 6px; margin-bottom: 12px; width: min(360px, 100%); }
 .tag-parent-field { position: relative; }
-.tag-parent-field > button { text-align: start; }
+.tag-parent-field > button { text-align: start; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tag-parent-caret { flex: none; transform: rotate(90deg); }
 .tag-parent-field .popover { max-height: 220px; overflow: auto; min-width: min(280px, 100%); }
 .tag-editor-colors { margin-bottom: 14px; }
 .tag-order, .tag-editor-actions { display: flex; gap: 6px; align-items: center; margin-top: 14px; }
-.tag-editor-actions { justify-content: space-between; border-top: 1px solid var(--color-divider); padding-top: 12px; }
+.tag-editor-actions { justify-content: space-between; border-top: 1px solid var(--color-divider); margin-top: auto; padding-top: 12px; }
 .tag-editor .tag-compact-back { display: none; }
 .tag-create-error { padding: 0 8px; }
 

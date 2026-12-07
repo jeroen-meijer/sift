@@ -641,7 +641,7 @@
   }
 }
 
-.popover button:not(.btn) {
+.popover button:not(.btn, .btn-icon) {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -657,7 +657,7 @@
   white-space: nowrap;
 }
 
-.popover button:not(.btn):hover {
+.popover button:not(.btn, .btn-icon):hover {
   background: var(--color-accent-selected);
   color: var(--color-text);
 }

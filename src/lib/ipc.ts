@@ -392,7 +392,12 @@ export const ipc = {
   startDrag: (paths: string[]) => run("start_drag_files", { paths }),
 };
 
-/** Flatten a tag tree into rows carrying their indent depth. */
-export function flattenTags(nodes: TagNode[], depth = 0): { node: TagNode; depth: number }[] {
-  return nodes.flatMap((node) => [{ node, depth }, ...flattenTags(node.children, depth + 1)]);
+/** Include the inherited color while keeping each node's stored color available for editing. */
+export function flattenTags(nodes: TagNode[], depth = 0, parentColor: string | null = null): {
+  node: TagNode; depth: number; effectiveColor: string | null;
+}[] {
+  return nodes.flatMap((node) => {
+    const effectiveColor = node.color ?? parentColor;
+    return [{ node, depth, effectiveColor }, ...flattenTags(node.children, depth + 1, effectiveColor)];
+  });
 }

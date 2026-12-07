@@ -55,11 +55,11 @@ export function TagEditor({
   }, []);
 
   const rows: Row[] = useMemo(() => {
-    const flat = flattenTags(tags).map(({ node, depth }) => ({
+    const flat = flattenTags(tags).map(({ node, depth, effectiveColor }) => ({
       path: node.path,
       name: node.name,
       depth,
-      color: node.color,
+      color: effectiveColor,
     }));
     if (!q.trim()) return flat;
     return flat

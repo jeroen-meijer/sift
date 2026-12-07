@@ -1,9 +1,15 @@
 import {
   CaretDownIcon,
+  CaretRightIcon,
   FolderIcon,
+  MetronomeIcon,
+  MusicNotesIcon,
+  ShapesIcon,
   SlidersHorizontalIcon,
   MagnifyingGlassIcon,
   StarIcon,
+  TagIcon,
+  XIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
 import {
@@ -23,7 +29,7 @@ import {
   syncChipOrder,
   type ChipKind,
 } from "../lib/chipOrder";
-import type { FolderNode, TagNode } from "../lib/ipc";
+import { flattenTags, type FolderNode, type TagNode } from "../lib/ipc";
 import {
   EMPTY_OMNI,
   folderChipLabel,
@@ -61,6 +67,13 @@ import { TagEditor } from "./omni/TagEditor";
 import { TypeEditor } from "./omni/TypeEditor";
 
 type EditorKind = OmniTriggerKind | null;
+
+const filterKinds = [
+  { kind: "bpm", Icon: MetronomeIcon },
+  { kind: "key", Icon: MusicNotesIcon },
+  { kind: "type", Icon: ShapesIcon },
+  { kind: "tag", Icon: TagIcon },
+] as const;
 
 interface Props {
   value: OmniState;
@@ -129,6 +142,7 @@ export const OmniSearch = memo(function OmniSearch({
   const pendingChip = pendingChipFromSession(session);
   const hasQuery = omniHasQuery({ ...value, folder: null });
   const roots = folders.filter((node) => node.is_root);
+  const tagColors = useMemo(() => new Map(flattenTags(tags).map(({ node, effectiveColor }) => [node.path, effectiveColor])), [tags]);
 
   const applyOmni = useCallback(
     (
@@ -344,7 +358,7 @@ export const OmniSearch = memo(function OmniSearch({
     if (tagParts.length) tagParts.push(<span key={`sep-${path}`} className="omni-tag-join">+</span>);
     tagParts.push(
       <span key={`in-${path}`} className="omni-tag-part">
-        <span className="omni-chip-dot" style={{ background: tagPalette(path, null).dot }} />
+        <span className="omni-chip-dot" style={{ background: tagPalette(path, tagColors.get(path)).dot }} />
         {path}
       </span>,
     );
@@ -354,7 +368,7 @@ export const OmniSearch = memo(function OmniSearch({
     tagParts.push(
       <span key={`ex-${path}`} className="omni-tag-part excl">
         <span className="omni-tag-not-pre">{t("omni.chip.not")}</span>
-        <span className="omni-chip-dot" style={{ background: tagPalette(path, null).dot }} />
+        <span className="omni-chip-dot" style={{ background: tagPalette(path, tagColors.get(path)).dot }} />
         {path}
       </span>,
     );
@@ -363,13 +377,25 @@ export const OmniSearch = memo(function OmniSearch({
     tagParts.push(<span key="pend">…</span>);
   }
 
+  const bpmLabel = omniHasBpm(value)
+    ? `${String(value.bpmMax == null && value.bpmMin != null ? value.bpmMin - 2 : value.bpmMin ?? "…")}–${String(value.bpmMax ?? (value.bpmMin == null ? "…" : value.bpmMin + 2))} BPM`
+    : null;
+  const typeLabel = value.sampleType === "all" ? null : t(value.sampleType === "loop" ? "omni.type.loops" : "omni.type.oneShots");
+  const keyLabel = value.key ? formatOmniKey(value.key) : null;
+  const filterSummaries: Record<OmniTriggerKind, ReactNode> = {
+    bpm: bpmLabel && [bpmLabel, halfDouble ? t("omni.halfDouble") : null].filter(Boolean).join(" · "),
+    key: keyLabel && [keyLabel, relativeKey && value.key?.mode !== "either" ? t("omni.relative") : null].filter(Boolean).join(" · "),
+    type: typeLabel,
+    tag: omniHasTags(value) ? tagParts : null,
+  };
+
   const renderChip = (kind: ChipKind) => {
     if (kind === "type") {
       return (
         <OmniChip key="type" prefix={t("omni.chip.type")} selected={selectedChip === "type" || editor === "type"}
           pending={value.sampleType === "all"} onSelect={() => { toggleChipEditor("type"); }}
           removeLabel={t("action.clear")} onRemove={() => { removeChip("type"); }}>
-          {value.sampleType === "all" ? "…" : t(value.sampleType === "loop" ? "omni.type.loops" : "omni.type.oneShots")}
+          {typeLabel ?? "…"}
         </OmniChip>
       );
     }
@@ -412,9 +438,7 @@ export const OmniSearch = memo(function OmniSearch({
             removeChip("bpm");
           }}
         >
-          {omniHasBpm(value)
-            ? `${String(value.bpmMax == null && value.bpmMin != null ? value.bpmMin - 2 : value.bpmMin ?? "…")}–${String(value.bpmMax ?? (value.bpmMin == null ? "…" : value.bpmMin + 2))} BPM`
-            : "…"}
+          {bpmLabel ?? "…"}
         </OmniChip>
       );
     }
@@ -441,7 +465,7 @@ export const OmniSearch = memo(function OmniSearch({
           removeChip("key");
         }}
       >
-        {value.key ? formatOmniKey(value.key) : "…"}
+        {keyLabel ?? "…"}
       </OmniChip>
     );
   };
@@ -736,14 +760,34 @@ export const OmniSearch = memo(function OmniSearch({
           </button>
           {filtersOpen ? (
             <Popover label={t("omni.filters")} onClose={() => { setFiltersOpen(false); }}>
-              {chipOrder.map(renderChip)}
-              {(["tag", "bpm", "key", "type"] as const).filter((kind) => !chipOrder.includes(kind)).map((kind) => (
-                <button type="button" key={kind} onClick={() => {
-                  editorFromFilters.current = true;
-                  setFiltersOpen(false);
-                  openSession(kind, triggerEditorMode(kind, value));
-                }}>{t(`omni.chip.${kind}`)}</button>
-              ))}
+              <div className="omni-filter-menu">
+                <header>
+                  <strong>{t("omni.filterBy")}</strong>
+                  <button type="button" className="btn-icon" aria-label={t("action.close")}
+                    onClick={() => { setFiltersOpen(false); filtersRef.current?.focus(); }}><XIcon size={15} /></button>
+                </header>
+                {filterKinds.map(({ kind, Icon }) => {
+                  const label = t(`omni.filterName.${kind}`);
+                  const summary = filterSummaries[kind];
+                  return (
+                    <div className="omni-filter-row" key={kind}>
+                      <button type="button" className="btn omni-filter-edit" onClick={() => {
+                        editorFromFilters.current = true;
+                        setFiltersOpen(false);
+                        openSession(kind, triggerEditorMode(kind, value));
+                      }}>
+                        <Icon size={15} />
+                        <span className="omni-filter-caption"><span>{label}</span>{summary ? <small>{summary}</small> : null}</span>
+                        <CaretRightIcon size={15} />
+                      </button>
+                      {summary ? <button type="button" className="btn-icon omni-filter-clear"
+                        aria-label={t("omni.removeFilter", { filter: label })} onClick={() => { removeChip(kind); }}>
+                        <XIcon size={15} />
+                      </button> : null}
+                    </div>
+                  );
+                })}
+              </div>
             </Popover>
           ) : null}
         </div>

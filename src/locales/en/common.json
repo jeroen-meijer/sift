@@ -27,6 +27,14 @@
     "placeholder": "Search samples",
     "folderScope": "Folder scope",
     "filters": "Filters",
+    "filterBy": "Filter by",
+    "filterName": {
+      "bpm": "BPM",
+      "key": "Key",
+      "type": "Type",
+      "tag": "Tag"
+    },
+    "removeFilter": "Remove {{filter}} filter",
     "chip": {
       "folder": "folder",
       "tag": "tag",
