@@ -11,7 +11,9 @@
   "appearance": {
     "themes": {
       "label": "Themes",
-      "hint": "4 palettes · built in",
+      "hint": "5 palettes · built in",
+      "default": "Default",
+      "cobalt": { "name": "Cobalt" },
       "nocturne": {
         "name": "Nocturne",
         "blurb": "slate blue, low glare"

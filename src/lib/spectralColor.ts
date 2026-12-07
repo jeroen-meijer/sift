@@ -127,10 +127,8 @@ export function readSpectralBandsFrom(styles: CSSStyleDeclaration): SpectralBand
     highMid: [64, 200, 230],
     treble: [130, 180, 255],
   };
-  /* `--color-wave-mid` is the legacy name for low-mid. */
   const lowMid =
     parseCssColor(styles.getPropertyValue("--color-wave-low-mid")) ??
-    parseCssColor(styles.getPropertyValue("--color-wave-mid")) ??
     fallback.lowMid;
   return {
     bass: parseCssColor(styles.getPropertyValue("--color-wave-bass")) ?? fallback.bass,

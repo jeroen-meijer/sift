@@ -9,12 +9,12 @@
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: var(--color-neutral-850);
+  background: var(--color-track);
   position: relative;
 }
 
 .switch.on {
-  background: var(--color-accent-strong);
+  background: var(--color-accent-control);
 }
 
 .switch-knob {
@@ -43,7 +43,7 @@
   flex: none;
   padding: 2px;
   border-radius: 9px;
-  background: var(--color-sunken);
+  background: var(--color-wave-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent);
 }
 
@@ -54,7 +54,7 @@
   left: 0;
   border-radius: 7px;
   background: var(--color-accent-fill);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-focus);
   pointer-events: none;
   z-index: 0;
 }
@@ -85,7 +85,7 @@
 }
 
 .seg-opt.on {
-  color: var(--color-accent-soft);
+  color: var(--color-accent-highlight);
 }
 
 .seg-opt:not(.on):hover {
@@ -93,7 +93,7 @@
 }
 
 .seg-opt:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -117,9 +117,9 @@
 .slider {
   border-radius: 2px;
   background:
-    linear-gradient(var(--color-accent-strong), var(--color-accent-strong)) no-repeat left center /
+    linear-gradient(var(--color-accent-control), var(--color-accent-control)) no-repeat left center /
       var(--slider-fill, 0%) 3px,
-    linear-gradient(var(--color-neutral-850), var(--color-neutral-850)) no-repeat left center / 100%
+    linear-gradient(var(--color-track), var(--color-track)) no-repeat left center / 100%
       3px;
 }
 
@@ -140,7 +140,7 @@
 
 .slider:focus-visible,
 .range-slider-input:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 
@@ -156,7 +156,7 @@
   position: absolute;
   inset: 4px 0;
   border-radius: 2px;
-  background: var(--color-neutral-850);
+  background: var(--color-track);
 }
 
 .range-slider-fill {
@@ -164,7 +164,7 @@
   top: 0;
   bottom: 0;
   border-radius: 2px;
-  background: var(--color-accent-strong);
+  background: var(--color-accent-control);
 }
 
 .range-slider-input {
@@ -211,16 +211,16 @@
   place-items: center;
   border: 1.5px solid var(--color-text-faint);
   border-radius: 4px;
-  color: var(--color-bg);
+  color: var(--color-results);
 }
 
 .checkbox-row input:checked + .checkbox-box {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--color-focus);
+  background: var(--color-focus);
 }
 
 .checkbox-row input:focus-visible + .checkbox-box {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -257,14 +257,14 @@
 .pill-select-pill select {
   padding: 3px 21px 3px 8px;
   border-radius: 6px;
-  background: var(--color-surface);
+  background: var(--color-control);
   color: var(--color-text);
   font-family: var(--font-mono);
   font-size: 11px;
 }
 
 .pill-select-pill select:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-hover);
 }
 
 .pill-select-input select {
@@ -272,7 +272,7 @@
   padding: 3px 26px 3px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-control);
   color: var(--color-text);
   font-size: 12.5px;
 }
@@ -282,7 +282,7 @@
 }
 
 .pill-select select:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -295,7 +295,7 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: color-mix(in srgb, var(--color-bg-deep) 62%, transparent);
+  background: color-mix(in srgb, var(--color-frame) 62%, transparent);
   animation: dialog-scrim-in var(--motion-base) var(--motion-ease) both;
 }
 
@@ -310,7 +310,7 @@
   overflow-y: auto;
   padding: 18px;
   border-radius: var(--radius-lg);
-  background: var(--color-bg-input);
+  background: var(--color-field);
   box-shadow:
     0 0 0 1px var(--color-text-ghost),
     0 26px 60px rgb(0 0 0 / 72%);
@@ -415,7 +415,7 @@
 .dialog-panel {
   padding: 11px 13px;
   border-radius: 9px;
-  background: var(--color-sunken);
+  background: var(--color-wave-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 7%, transparent);
 }
 
@@ -445,7 +445,7 @@
   padding: 5px;
   overflow-y: auto;
   border-radius: 9px;
-  background: var(--color-bg-input);
+  background: var(--color-field);
   box-shadow:
     0 0 0 1px var(--color-text-ghost),
     0 18px 44px rgb(0 0 0 / 72%);
@@ -480,7 +480,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-neutral-250);
+  color: var(--color-text);
   font: inherit;
   text-align: left;
   white-space: nowrap;
@@ -489,8 +489,8 @@
 .menu-item:hover:not(:disabled),
 .menu-item[data-highlighted]:not(:disabled),
 .menu-item:focus-visible {
-  background: var(--color-accent);
-  color: var(--color-ink);
+  background: var(--color-focus);
+  color: var(--color-canvas);
   outline: none;
 }
 
@@ -617,7 +617,7 @@
   overflow-y: auto;
   padding: 5px;
   border-radius: 9px;
-  background: var(--color-bg-input);
+  background: var(--color-field);
   box-shadow:
     0 0 0 1px var(--color-text-ghost),
     0 18px 44px rgb(0 0 0 / 72%);
@@ -663,7 +663,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-neutral-250);
+  color: var(--color-text);
   font-family: var(--font-mono);
   font-size: 11px;
   text-align: left;
@@ -671,8 +671,8 @@
 }
 
 .popover button:hover {
-  background: var(--color-accent);
-  color: var(--color-ink);
+  background: var(--color-focus);
+  color: var(--color-canvas);
 }
 
 .popover-label {

@@ -1,15 +1,15 @@
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BAND_COUNT,
   blendSpectralRgb,
-  parseCssColor,
+  readSpectralBandsFrom,
   type BandWeights,
   type Rgb,
   type SpectralBandColors,
 } from "./spectralColor";
-import { THEME_INFO, type ThemeId } from "../theme/index";
+import type { ThemeId } from "../theme/index";
 
 const FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -18,19 +18,12 @@ const FIXTURES = join(
 
 /** Theme band hues used by canvas paint. */
 export function themeBands(id: ThemeId): SpectralBandColors {
-  const hex = THEME_INFO[id].waveBands;
-  const fallback: SpectralBandColors = {
-    bass: [255, 61, 138],
-    lowMid: [46, 232, 154],
-    highMid: [64, 200, 232],
-    treble: [139, 124, 255],
-  };
-  return {
-    bass: parseCssColor(hex.bass) ?? fallback.bass,
-    lowMid: parseCssColor(hex.lowMid) ?? fallback.lowMid,
-    highMid: parseCssColor(hex.highMid) ?? fallback.highMid,
-    treble: parseCssColor(hex.treble) ?? fallback.treble,
-  };
+  const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/tokens.css"), "utf8");
+  const palette = tokens.split(`[data-theme="${id}"] {`)[1]?.split("}")[0];
+  if (!palette) throw new Error(`Missing palette: ${id}`);
+  const style = document.createElement("div").style;
+  style.cssText = palette;
+  return readSpectralBandsFrom(style);
 }
 
 export interface ThemedStripStats {

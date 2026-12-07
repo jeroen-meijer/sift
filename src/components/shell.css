@@ -5,7 +5,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--color-bg);
+  background: var(--color-results);
   color: var(--color-text);
   overflow: hidden;
   user-select: none;
@@ -22,7 +22,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 14px;
-  background: var(--color-bg-title);
+  background: var(--color-titlebar);
   border-bottom: 1px solid var(--color-divider);
   user-select: none;
   cursor: default;
@@ -101,9 +101,9 @@
   align-items: center;
   gap: 12px;
   padding: 0 12px;
-  background: var(--color-bg-sidebar);
+  background: var(--color-sidebar);
   border-top: 1px solid var(--color-divider);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 11px;
   color: var(--color-text-dim-2);
 }
@@ -128,7 +128,7 @@
 
 .statusbar-spin {
   flex: none;
-  color: var(--color-accent);
+  color: var(--color-focus);
   animation: sift-spin 0.9s linear infinite;
 }
 
@@ -137,13 +137,13 @@
   height: 3px;
   flex: none;
   border-radius: 2px;
-  background: var(--color-neutral-900);
+  background: var(--color-glass);
   overflow: hidden;
 }
 
 .statusbar-bar-fill {
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-focus);
   transition: width 0.2s ease-out;
 }
 
@@ -178,7 +178,7 @@
   flex: 1;
   display: grid;
   place-items: center;
-  background: var(--color-bg);
+  background: var(--color-results);
 }
 
 .first-launch-card {
@@ -193,9 +193,9 @@
   border-radius: var(--radius-lg);
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent);
-  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-focus) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-focus) 30%, transparent);
+  color: var(--color-focus);
 }
 
 .first-launch-card h1 {

@@ -16,7 +16,7 @@ body,
 #root {
   margin: 0;
   height: 100%;
-  background: var(--color-bg-deep);
+  background: var(--color-frame);
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: 13px;
@@ -50,12 +50,12 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--color-focus) 30%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -64,7 +64,7 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--color-neutral-800);
+  background: var(--color-scroll-thumb);
   border-radius: 6px;
 }
 
@@ -117,13 +117,13 @@ button {
 }
 
 .btn-primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent-fill);
-  color: var(--color-accent-soft);
+  border-color: var(--color-accent-button);
+  background: var(--color-accent-button);
+  color: var(--color-on-accent-button);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent-button) 90%, var(--color-text));
 }
 
 .btn-secondary {
@@ -192,9 +192,9 @@ button {
   padding: 4px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-bg-input);
+  background: var(--color-field);
   color: var(--color-text);
-  caret-color: var(--color-accent);
+  caret-color: var(--color-focus);
   font-size: 12.5px;
 }
 
@@ -203,7 +203,7 @@ button {
 }
 
 .input:focus-visible {
-  border-color: var(--color-accent);
+  border-color: var(--color-focus);
   outline: none;
 }
 
@@ -254,9 +254,9 @@ button {
 }
 
 .preset-chip.on {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
-  color: var(--color-accent-soft);
+  border-color: var(--color-focus);
+  background: color-mix(in srgb, var(--color-focus) 15%, transparent);
+  color: var(--color-accent-highlight);
 }
 
 .preset-chip .chip-note {

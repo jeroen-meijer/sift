@@ -1,4 +1,5 @@
 import {
+  CheckIcon,
   FoldersIcon,
   InfoIcon,
   KeyboardIcon,
@@ -31,7 +32,7 @@ import {
 } from "../lib/updates";
 import {
   THEMES,
-  THEME_INFO,
+  DEFAULT_THEME,
   normalizeThemeId,
 } from "../theme";
 import { Dialog, DialogDismissButton } from "../ui/Dialog";
@@ -293,7 +294,6 @@ export function SettingsView({
                 </div>
                 <div className="theme-grid" role="listbox" aria-label={t("appearance.themes.label")}>
                   {THEMES.map((id) => {
-                    const info = THEME_INFO[id];
                     const selected = currentTheme === id;
                     return (
                       <button
@@ -306,22 +306,15 @@ export function SettingsView({
                           onChange("theme", id);
                         }}
                       >
-                        <div className="theme-card-top">
-                          <div className="theme-card-text">
-                            <div className="theme-card-name">{t(`appearance.themes.${id}.name`)}</div>
-                            <div className="theme-card-blurb">{t(`appearance.themes.${id}.blurb`)}</div>
-                          </div>
-                          <div className="theme-card-swatches" aria-hidden>
-                            {info.swatches.map((color) => (
-                              <span
-                                key={color}
-                                className="theme-swatch"
-                                style={{ background: color }}
-                              />
-                            ))}
-                          </div>
+                        <div className="theme-card-preview" data-theme={id}>
+                          <div className="theme-card-lines" aria-hidden><i /><i /><i /></div>
+                          <ThemeWavePreview />
                         </div>
-                        <ThemeWavePreview themeId={id} />
+                        <span className="theme-card-name">
+                          {t(`appearance.themes.${id}.name`)}
+                          {id === DEFAULT_THEME ? <small>{t("appearance.themes.default")}</small> : null}
+                        </span>
+                        {selected ? <CheckIcon size={15} aria-hidden /> : null}
                       </button>
                     );
                   })}

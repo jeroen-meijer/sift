@@ -2,6 +2,7 @@
 
 - fix(ci): include the changelog notes on GitHub releases and in the updater feed
 - fix(ci): run the browser smoke test on Ubuntu 26.04
+- feat(appearance): add the near-black Cobalt theme with blue highlights
 
 ## 0.5.3
 
