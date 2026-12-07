@@ -2,6 +2,10 @@
 
 Visual source of truth for v1 chrome. Behavior conflicts: [spec.md](../spec.md) wins.
 
+For UX research on the redesign, start with the standalone [sample manager brief](sample-manager-brief.md).
+
+For the current redesign proposal, see the [implementation plan](redesign-implementation-plan.md).
+
 ## Origin
 
 - Zip: `Sift sample manager.zip` (Claude Design export, 2026-09-22)
