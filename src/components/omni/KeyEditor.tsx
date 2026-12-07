@@ -69,7 +69,7 @@ export function KeyEditor({
       <div className="omni-key-row">
         <input
           ref={inputRef}
-          className="omni-key-input mono"
+          className="input omni-key-input"
           {...SEARCH_INPUT_ATTRS}
           placeholder={t("omni.editor.keyPlaceholder")}
           value={raw}

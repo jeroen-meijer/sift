@@ -109,6 +109,19 @@ describe("OmniSearch chip order", () => {
 });
 
 describe("OmniSearch filter editors", () => {
+  it("opens the BPM editor from Filters and focuses the tempo field", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+
+    const filters = screen.getByRole("group", { name: "Filters" });
+    expect(filters).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^BPM$/ }));
+
+    expect(filters).not.toBeInTheDocument();
+    expect(container.querySelector(".omni-bpm-input")).toHaveFocus();
+  });
+
   it("closes the BPM editor when clicking back into the main field", async () => {
     const user = userEvent.setup();
     const { container } = render(<Harness />);
@@ -132,7 +145,7 @@ describe("OmniSearch filter editors", () => {
     expect(container.querySelector(".omni-editor-anchor")).not.toBeNull();
   });
 
-  it("selects the BPM chip on pointer down so the field ring does not flicker off first", () => {
+  it("selects the BPM chip on pointer down before the search field loses focus", () => {
     const { container } = render(
       <Harness initial={{ ...EMPTY_OMNI, bpmMin: 100, bpmMax: 104 }} />,
     );

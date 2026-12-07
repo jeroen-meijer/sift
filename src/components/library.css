@@ -19,6 +19,7 @@
 /* --- omni bar --- */
 
 .omni-bar {
+  --omni-control-height: 32px;
   min-height: var(--omnibar-height);
   flex: none;
   display: flex;
@@ -33,19 +34,13 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--omni-control-height);
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 3px 9px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-field);
-}
-
-.omni-field:focus-within:not(:has(.omni-chip.selected)) {
-  border-color: var(--color-focus);
-  box-shadow: 0 0 0 1px var(--color-focus);
 }
 
 .omni-icon {
@@ -233,7 +228,7 @@
 }
 
 .omni-input::placeholder {
-  color: var(--color-text-muted);
+  color: var(--color-text-ghost);
   font-family: var(--font-body);
 }
 
@@ -241,13 +236,12 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding-left: 4px;
+  gap: inherit;
 }
 
 .omni-icon-btn {
-  width: 28px;
-  height: 28px;
+  width: var(--omni-control-height);
+  height: var(--omni-control-height);
   display: grid;
   place-items: center;
   padding: 0;
@@ -262,24 +256,21 @@
   color: var(--color-text);
 }
 
-.omni-icon-btn.on {
-  background: var(--color-accent-fill);
-  color: var(--color-accent-highlight);
-}
-
 .omni-toolbar { flex: none; }
 .omni-scope, .omni-filters { position: relative; flex: none; }
-.scope-button { min-width: 115px; max-width: 215px; height: 34px; }
+.scope-button { min-width: 115px; max-width: 215px; }
 .scope-button span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .scope-button svg, .filter-trigger svg { flex: none; }
 .omni-scope .popover { max-height: min(390px, 60dvh); overflow: auto; }
-.scope-button, .filter-trigger, .omni-icon-btn { background: var(--color-control); border-color: var(--color-border); }
+.scope-button, .filter-trigger, .omni-icon-btn { height: var(--omni-control-height); background: var(--color-control); border-color: var(--color-border); }
+.scope-button[aria-expanded="true"], .filter-trigger[aria-expanded="true"] { background: var(--color-hover); color: var(--color-text); }
+.omni-icon-btn.on { background: var(--color-accent-fill); color: var(--color-accent-highlight); }
 .filter-trigger strong { color: var(--color-accent-highlight); }
 .omni-filters .popover { width: min(268px, calc(100vw - 24px)); max-height: min(310px, 70dvh); }
 .omni-filter-menu > header { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; }
 .omni-filter-menu > header strong { font-size: 14px; }
 .omni-filter-row { display: flex; align-items: center; gap: 3px; }
-.omni-filter-edit { flex: 1; min-width: 0; min-height: 34px; padding: 6px; gap: 7px; color: var(--color-text-secondary); }
+.omni-filter-edit { flex: 1; height: auto; min-height: 34px; padding-block: 4px; color: var(--color-text); }
 .omni-filter-edit > svg { flex: none; }
 .omni-filter-caption { display: grid; gap: 2px; min-width: 0; flex: 1; text-align: start; }
 .omni-filter-caption small { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -287,7 +278,7 @@
 .omni-results { position: relative; }
 .compact-live-filter { display: none; }
 .omni-chip-strip { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; max-width: calc(100% - 65px); overflow: auto hidden; align-items: center; scrollbar-width: none; }
-.omni-editor-anchor { position: fixed; z-index: 40; width: min(300px, calc(100vw - 24px)); overflow: auto; border-radius: 6px; background: var(--color-raised); border: 1px solid var(--color-scroll-thumb); }
+.omni-editor-anchor { position: fixed; z-index: 40; width: min(300px, calc(100vw - 24px)); overflow: auto; }
 
 @media (max-width: 555px) {
   .scope-button { min-width: 0; max-width: 116px; padding-inline: 7px; }
@@ -298,15 +289,6 @@
   .filter-trigger { padding-inline: 7px; }
 }
 
-.omni-editor {
-  border-radius: 6px;
-  background: var(--color-raised);
-  box-shadow:
-    0 0 0 1px var(--color-text-ghost),
-    0 18px 44px rgb(0 0 0 / 72%);
-  overflow: hidden;
-}
-
 .omni-editor-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 0; }
 .omni-editor-header h2 { font-size: 14px; margin: 0; }
 .omni-editor-body { display: grid; gap: 9px; padding: 10px; }
@@ -314,7 +296,7 @@
 .omni-editor-hint { display: flex; flex-wrap: wrap; gap: 7px; color: var(--color-text-muted); margin: 0 10px 7px; font-size: 11px; }
 .omni-bpm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .omni-bpm-fields label { display: grid; gap: 4px; color: var(--color-text-secondary); }
-.omni-bpm-input { width: 100%; padding: 6px; color: var(--color-text); background: var(--color-field); border: 1px solid var(--color-border); border-radius: 4px; font-family: var(--font-body); }
+.omni-bpm-input { padding-inline: 6px; }
 .omni-bpm-axis { display: flex; justify-content: space-between; color: var(--color-text-muted); font-size: 10px; }
 
 .omni-bpm-hist {
@@ -352,11 +334,6 @@
   flex: 1;
   min-height: 28px;
   padding: 3px 9px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-control);
-  color: var(--color-text);
-  font-size: 12.5px;
 }
 
 .omni-piano {
@@ -446,10 +423,6 @@
 .omni-tag-search {
   min-height: 28px;
   padding: 3px 9px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-control);
-  color: var(--color-text);
   font-size: 12px;
 }
 
@@ -560,11 +533,6 @@
   z-index: 35;
   max-height: 280px;
   overflow-y: auto;
-  border-radius: 9px;
-  background: var(--color-field);
-  box-shadow:
-    0 0 0 1px var(--color-text-ghost),
-    0 18px 44px rgb(0 0 0 / 72%);
   padding: 6px 0;
 }
 
@@ -585,7 +553,8 @@
   padding: 0 12px;
   border: 0;
   background: transparent;
-  color: var(--color-text-secondary);
+  color: var(--color-text);
+  cursor: pointer;
   font-size: 12px;
   text-align: left;
 }
@@ -604,13 +573,13 @@
 
 .omni-suggest-hint {
   font-size: 10.5px;
-  color: var(--color-text-dim);
+  color: var(--color-text-muted);
 }
 
 .omni-suggest-footer {
   padding: 8px 12px 4px;
   font-size: 10.5px;
-  color: var(--color-text-dim-2);
+  color: var(--color-text-muted);
   line-height: 1.4;
   border-top: 1px solid var(--color-divider);
   margin-top: 4px;
@@ -816,7 +785,7 @@
 .col-resize {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: -8px;
   z-index: 2;
   width: 7px;
   height: 100%;
@@ -826,7 +795,7 @@
   cursor: col-resize;
 }
 
-.col-resize-leading { right: auto; left: -3px; }
+.col-resize-leading { right: auto; left: -8px; }
 
 .col-resize::after {
   content: '';

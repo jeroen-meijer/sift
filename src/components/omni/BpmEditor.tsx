@@ -96,7 +96,7 @@ export function BpmEditor({
         <label><span>{t("omni.editor.tempoLabel")}</span>
         <input
           ref={minRef}
-          className="omni-bpm-input mono"
+          className="input omni-bpm-input"
           inputMode="numeric"
           maxLength={3}
           {...SEARCH_INPUT_ATTRS}
@@ -140,7 +140,7 @@ export function BpmEditor({
         <label><span>{t("omni.editor.maxLabel")}</span>
         <input
           ref={maxRef}
-          className="omni-bpm-input mono"
+          className="input omni-bpm-input"
           inputMode="numeric"
           maxLength={3}
           {...SEARCH_INPUT_ATTRS}

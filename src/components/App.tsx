@@ -67,8 +67,8 @@ export function App() {
 
   const [tagFilterRequest, setTagFilterRequest] = useState<{ path: string } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() => readLibraryWorkspace().inspectorOpen);
-  const workspaceContent = useRef<HTMLDivElement>(null);
-  const workspaceWindow = useWorkspaceWindow(workspaceContent);
+  const workspaceTransition = useRef<HTMLDivElement>(null);
+  const workspaceWindow = useWorkspaceWindow(workspaceTransition);
   const windowReady = workspaceWindow.ready;
   useEffect(() => { saveLibraryWorkspace({ inspectorOpen }); }, [inspectorOpen]);
   const [view, setView] = useState<View>("library");
@@ -335,28 +335,27 @@ export function App() {
       {mode === "empty" ? <FirstLaunch onAddFolder={addRoot} /> : null}
 
       {mode === "library" ? (
-        <div className="workspace-content" ref={workspaceContent}>
-          <LibraryView
-            settings={settings}
-            onSettingChange={setSetting}
-            stats={liveStats}
-            folders={folders}
-            tags={tags}
-            refreshToken={refreshToken}
-            onRefreshLibrary={refreshLibrary}
-            onAddRoot={addRoot}
-            waitingFiles={askPaths.length}
-            onReviewFiles={() => { setAskVisible(true); }}
-            onManageTags={() => {
-              setView("tags");
-            }}
-            inspectorOpen={inspectorOpen}
-            tagFilterRequest={tagFilterRequest}
-            outputDevices={outputDevices}
-            onSettings={() => { setView("settings"); }}
-          />
-        </div>
+        <LibraryView
+          settings={settings}
+          onSettingChange={setSetting}
+          stats={liveStats}
+          folders={folders}
+          tags={tags}
+          refreshToken={refreshToken}
+          onRefreshLibrary={refreshLibrary}
+          onAddRoot={addRoot}
+          waitingFiles={askPaths.length}
+          onReviewFiles={() => { setAskVisible(true); }}
+          onManageTags={() => {
+            setView("tags");
+          }}
+          inspectorOpen={inspectorOpen}
+          tagFilterRequest={tagFilterRequest}
+          outputDevices={outputDevices}
+          onSettings={() => { setView("settings"); }}
+        />
       ) : null}
+      <div ref={workspaceTransition} className="workspace-transition" aria-hidden="true" />
 
       {view === "settings" ? (
         <SettingsView

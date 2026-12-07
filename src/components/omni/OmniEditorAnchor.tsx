@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { suggestMenuPlacement } from "../../lib/suggestPlacement";
+import { PopupSurface } from "../../ui/PopupSurface";
 
 export function OmniEditorAnchor({ children, getAnchor }: { children: ReactNode; getAnchor: () => HTMLElement | null }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -24,5 +25,5 @@ export function OmniEditorAnchor({ children, getAnchor }: { children: ReactNode;
       window.removeEventListener("scroll", place, true);
     };
   }, [getAnchor]);
-  return <div ref={panel} className="omni-editor-anchor" onClick={(event) => { event.stopPropagation(); }}>{children}</div>;
+  return <PopupSurface ref={panel} className="omni-editor-anchor" onClick={(event) => { event.stopPropagation(); }}>{children}</PopupSurface>;
 }

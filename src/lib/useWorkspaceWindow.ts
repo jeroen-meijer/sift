@@ -20,12 +20,15 @@ function readBounds(previous?: WindowBounds): Promise<WindowBounds> {
 
 async function applyBounds(bounds: WindowBounds, compact: boolean, animate = false) {
   const win = getCurrentWindow();
-  const monitor = await monitorFromPoint(bounds.x, bounds.y) ?? await currentMonitor();
+  const [monitor, maximized] = await Promise.all([
+    monitorFromPoint(bounds.x, bounds.y).then(async (target) => target ?? await currentMonitor()),
+    win.isMaximized(),
+  ]);
   const area = monitor?.workArea;
   const scale = monitor?.scaleFactor ?? await win.scaleFactor();
   const available = area?.size.toLogical(scale);
   const { width, height, limits } = fitWindowBounds(bounds, compact, available);
-  if (await win.isMaximized()) await win.unmaximize();
+  if (maximized) await win.unmaximize();
   await win.setSizeConstraints({
     minWidth: Math.min(WINDOW_LIMITS.compact.minWidth, limits.minWidth),
     minHeight: Math.min(WINDOW_LIMITS.compact.minHeight, limits.minHeight),
@@ -47,7 +50,7 @@ async function applyBounds(bounds: WindowBounds, compact: boolean, animate = fal
   if (bounds.maximized && !compact) await win.maximize();
 }
 
-export function useWorkspaceWindow(content: RefObject<HTMLElement | null>) {
+export function useWorkspaceWindow(transitionOverlay: RefObject<HTMLElement | null>) {
   const [saved] = useState(readWindowWorkspace);
   const workspace = useRef(saved);
   const [compact, setCompact] = useState(saved.compact);
@@ -103,11 +106,11 @@ export function useWorkspaceWindow(content: RefObject<HTMLElement | null>) {
     const destination = state.compact ? "full" : "small";
     const nextCompact = !state.compact;
     const animate = !prefersReducedMotion();
-    const element = content.current;
-    const fade = (from: number, to: number) => animate && element?.animate(
-      { opacity: [from, to] }, { duration: motionMs("--motion-base"), easing: "ease-out", fill: "both" },
+    const overlay = animate ? transitionOverlay.current : null;
+    const outgoing = overlay?.animate(
+      { backgroundColor: ["transparent", "color-mix(in srgb, var(--color-results) 26%, transparent)"], backdropFilter: ["blur(0px)", "blur(4px)"] },
+      { duration: motionMs("--motion-fast"), easing: "ease-out", fill: "forwards" },
     );
-    let outgoing: Animation | false | undefined;
     let before: WindowBounds | undefined;
     try {
       before = await readBounds(state[source]);
@@ -115,8 +118,6 @@ export function useWorkspaceWindow(content: RefObject<HTMLElement | null>) {
       const target = desired
         ? { ...desired, x: before.x, y: before.y }
         : { ...before, width: state.compact ? 1440 : 480, height: state.compact ? 900 : 680, maximized: false };
-      outgoing = fade(1, .18);
-      if (outgoing) await outgoing.finished;
       await applyBounds(target, nextCompact, animate);
       const after = await readBounds(target);
       workspace.current = { compact: nextCompact, [source]: before, [destination]: after };
@@ -126,10 +127,14 @@ export function useWorkspaceWindow(content: RefObject<HTMLElement | null>) {
       if (before) await applyBounds(before, state.compact).catch(console.error);
       showAppError(parseInvokeError(error));
     } finally {
-      if (outgoing) {
+      if (outgoing && overlay) {
+        const { backgroundColor, backdropFilter } = getComputedStyle(overlay);
+        const incoming = overlay.animate(
+          { backgroundColor: [backgroundColor, "transparent"], backdropFilter: [backdropFilter, "blur(0px)"] },
+          { duration: motionMs("--motion-base"), easing: "ease-out" },
+        );
         outgoing.cancel();
-        const incoming = fade(.18, 1);
-        if (incoming) void incoming.finished.then(() => { incoming.cancel(); }, () => undefined);
+        await incoming.finished.catch(() => undefined);
       }
       switching.current = false;
       setResizing(false);

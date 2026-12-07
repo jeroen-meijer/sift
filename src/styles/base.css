@@ -112,6 +112,7 @@ button {
   border-radius: 5px;
   background: transparent;
   color: var(--color-text-secondary);
+  cursor: pointer;
   font: inherit;
   white-space: nowrap;
 }
@@ -229,19 +230,36 @@ button {
   padding: 4px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-field);
   color: var(--color-text);
-  caret-color: var(--color-focus);
+  caret-color: var(--color-text);
   font-size: 12.5px;
 }
 
-.input:hover {
-  border-color: color-mix(in srgb, var(--color-text) 30%, transparent);
+:is(.input, .field-surface, .pill-select select) {
+  --field-fill: var(--color-field);
+  background-color: var(--field-fill);
 }
 
-.input:focus-visible {
-  border-color: var(--color-focus);
+:is(.input, .field-surface, .pill-select select):where(:hover:not(:disabled)) {
+  background-color: color-mix(in srgb, var(--field-fill), var(--color-text) 6%);
+}
+
+:is(input.input, textarea.input, select.input, .pill-select select):focus,
+.field-surface:has(.omni-input:focus),
+.input[aria-expanded="true"] {
+  background-color: color-mix(in srgb, var(--field-fill), var(--color-text) 16%);
+}
+
+:is(input.input, textarea.input, select.input, .pill-select select):focus {
   outline: none;
+}
+
+@media (forced-colors: active) {
+  :is(input.input, textarea.input, select.input, .pill-select select):focus-visible,
+  .field-surface:has(.omni-input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .input::placeholder {

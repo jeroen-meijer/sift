@@ -58,6 +58,7 @@ import {
 } from "../lib/omniQuery";
 import { tagPalette } from "../lib/tagColors";
 import { Popover } from "../ui/Popover";
+import { ChromeButton } from "../ui/ChromeButton";
 import { BpmEditor } from "./omni/BpmEditor";
 import { KeyEditor } from "./omni/KeyEditor";
 import { OmniChip } from "./omni/OmniChip";
@@ -504,7 +505,7 @@ export const OmniSearch = memo(function OmniSearch({
       </div>
       <div
         ref={fieldRef}
-        className="omni-field"
+        className="omni-field field-surface"
         onClick={() => {
           if (session) {
             confirmEditor();
@@ -771,7 +772,7 @@ export const OmniSearch = memo(function OmniSearch({
                   const summary = filterSummaries[kind];
                   return (
                     <div className="omni-filter-row" key={kind}>
-                      <button type="button" className="btn omni-filter-edit" onClick={() => {
+                      <ChromeButton layout="row" className="omni-filter-edit" onClick={() => {
                         editorFromFilters.current = true;
                         setFiltersOpen(false);
                         openSession(kind, triggerEditorMode(kind, value));
@@ -779,7 +780,7 @@ export const OmniSearch = memo(function OmniSearch({
                         <Icon size={15} />
                         <span className="omni-filter-caption"><span>{label}</span>{summary ? <small>{summary}</small> : null}</span>
                         <CaretRightIcon size={15} />
-                      </button>
+                      </ChromeButton>
                       {summary ? <button type="button" className="btn-icon omni-filter-clear"
                         aria-label={t("omni.removeFilter", { filter: label })} onClick={() => { removeChip(kind); }}>
                         <XIcon size={15} />

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { keys, matchesBinding } from "../lib/bindings";
+import { PopupSurface } from "./PopupSurface";
 
 interface Props {
   onClose: () => void;
@@ -40,8 +41,8 @@ export function Popover({ onClose, align = "right", label, children }: Props) {
   }, [onClose]);
 
   return (
-    <div ref={ref} className={`popover popover-${align}`} role="group" aria-label={label}>
+    <PopupSurface ref={ref} className={`popover popover-${align}`} role="group" aria-label={label}>
       {children}
-    </div>
+    </PopupSurface>
   );
 }

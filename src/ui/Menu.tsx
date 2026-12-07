@@ -22,6 +22,7 @@ import {
 } from "./menuPlacement";
 import { motionMs } from "./motion";
 import { ShortcutHint } from "./ShortcutHint";
+import { PopupSurface } from "./PopupSurface";
 
 export interface MenuItem {
   kind: "item";
@@ -166,7 +167,7 @@ function PanelOnlyMenu({
   }, [onClose]);
 
   return (
-    <div
+    <PopupSurface
       ref={ref}
       className="menu"
       role="group"
@@ -182,7 +183,7 @@ function PanelOnlyMenu({
       }}
     >
       {children}
-    </div>
+    </PopupSurface>
   );
 }
 
@@ -462,7 +463,7 @@ function RootMenu({
     if (mountedSub !== entry.id) return null;
     const isPanel = entry.kind === "panel";
     return createPortal(
-      <div
+      <PopupSurface
         ref={flyoutRef}
         className={`menu menu-flyout${stacked ? " menu-flyout-stacked" : flyoutsLeft ? " left" : ""}${leaving ? " leaving" : ""}`}
         role={isPanel ? "group" : "menu"}
@@ -501,13 +502,13 @@ function RootMenu({
                 <span className="menu-label">{option.label}</span>
               </button>
             ))}
-      </div>,
+      </PopupSurface>,
       document.body,
     );
   };
 
   return (
-    <div
+    <PopupSurface
       ref={ref}
       className="menu"
       role="menu"
@@ -582,6 +583,6 @@ function RootMenu({
           </button>
         ),
       )}
-    </div>
+    </PopupSurface>
   );
 }

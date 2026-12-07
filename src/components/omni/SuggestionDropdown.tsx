@@ -8,6 +8,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { OmniTriggerKind } from "../../lib/omniQuery";
 import { suggestMenuPlacement } from "../../lib/suggestPlacement";
+import { PopupSurface } from "../../ui/PopupSurface";
 
 export type SuggestionRow =
   | { id: string; kind: "trigger"; label: string; hint: string; trigger: OmniTriggerKind }
@@ -78,7 +79,7 @@ export function SuggestionDropdown({
   if (rows.length === 0 && !emptyField) return null;
 
   return (
-    <div
+    <PopupSurface
       ref={rootRef}
       className="omni-suggest"
       role="listbox"
@@ -123,6 +124,6 @@ export function SuggestionDropdown({
       {emptyField ? (
         <div className="omni-suggest-footer">{t("omni.suggest.footer")}</div>
       ) : null}
-    </div>
+    </PopupSurface>
   );
 }
