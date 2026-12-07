@@ -1,18 +1,14 @@
-# Claude Design export: Sift sample manager
+# Sift design
 
-Visual source of truth for v1 chrome. Behavior conflicts: [spec.md](../spec.md) wins.
+Use the approved [redesign implementation plan](redesign-implementation-plan.md) for the current interface and the [product spec](../spec.md) for behavior. The [sample manager brief](sample-manager-brief.md) describes the producer workflows that informed the redesign.
 
-For UX research on the redesign, start with the standalone [sample manager brief](sample-manager-brief.md).
-
-For the current redesign proposal, see the [implementation plan](redesign-implementation-plan.md).
-
-## Origin
+## Archived v1 design
 
 - Zip: `Sift sample manager.zip` (Claude Design export, 2026-09-22)
 - Entry: [Sift.dc.html](Sift.dc.html)
 - Design system: Nocturne (`_ds/nocturne-*/`)
 
-## How to preview
+### Preview
 
 ```bash
 cd docs/design
@@ -22,7 +18,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 Needs network (React/fonts from CDN via `support.js`).
 
-## Screenshots
+### Screenshots
 
 PNG captures of the design canvas (open these when you do not want to spin up the HTML server):
 
@@ -37,7 +33,7 @@ PNG captures of the design canvas (open these when you do not want to spin up th
 | [screenshots/11-settings.png](screenshots/11-settings.png) | Settings |
 | [screenshots/12-context-menu.png](screenshots/12-context-menu.png) | Context menu |
 
-## Views (canvas switcher)
+### Views (canvas switcher)
 
 | Key | Label |
 |-----|-------|
@@ -57,7 +53,7 @@ PNG captures of the design canvas (open these when you do not want to spin up th
 | `removemissing` | Remove missing |
 | `tagdelete` | Delete tag (cascade) |
 
-## Layout (shell)
+### Layout (shell)
 
 - Title bar: traffic lights + Settings + Tag management
 - Omni search bar with chips + Waveforms / Favorites / Columns toggles
@@ -66,7 +62,7 @@ PNG captures of the design canvas (open these when you do not want to spin up th
 - Bottom: detail dual L/R waveform + transport (loop preview, gain, snap)
 - Status bar: roots / indexed / analysis progress
 
-## Row analysis animation (design contract)
+### Row analysis animation
 
 When a sample is in the analysis queue:
 
@@ -76,6 +72,6 @@ When a sample is in the analysis queue:
 
 Missing rows: warning icon + strikethrough name + dashed waveform stub.
 
-## Tokens (Nocturne)
+### Tokens (Nocturne)
 
 Key colors from design system: bg `#161826`, text `#e9e9ed`, accent `#9184d9`. Full CSS variables in `_ds/nocturne-*/styles.css`. Icons: Phosphor. Fonts: Inter + JetBrains Mono for mono metadata.

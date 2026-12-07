@@ -44,7 +44,7 @@ Must read clearly:
 
 Appearance defaults: dark only in v1; dense pro-audio UI; clear selected / playing states.
 
-Do not invent light mode, store UI, accounts, or MIDI mode for v1.
+Keep the sample library local. Store UI, accounts, and MIDI mode are outside this scope.
 
 ### Engineering
 
@@ -126,6 +126,8 @@ Priority: Must · Should · Open · Later
 - Must: List/table of samples matching current filters.
 - Must: Columns at least: name, type (loop/one-shot if known), BPM, key, tags, favorite (column visibility may vary).
 - Must: Inline row waveforms, toggleable; default on.
+- Must: Default columns show Name, BPM, Key, Waveform, and Time next to play and favorite controls. The results header menu controls optional columns, including type, tags, folder, source, and available file dates. Keep the Splice icon for samples from Splice.
+- Must: Keep the folder sidebar and docked sample inspector separate from the results and preview. Compact view fits beside a DAW and keeps folder scope, search, preview, and sample actions available.
 - Must: Selecting a row updates the detail/preview surface.
 - Must: Row waveforms are interactive: click plays from that position; hover shows a light/white vertical cursor at the play-from point.
 - Should: Lazy/downsample waveforms so large result sets stay usable. Peakfile format and renderer are an engineering choice.
@@ -181,6 +183,7 @@ Priority: Must · Should · Open · Later
 - Must: Shift+Z = free-time + zero-crossing together.
 - Should: Visible playhead while playing.
 - Must: Stereo files: dual L/R display by default (ADSR-style). Mono files: one lane. Settings toggle for summed/mono view.
+- Must: Resize the preview at its upper edge. Keep its height stable when a selection appears. Open Selection to edit the bounds, save a WAV through the native picker, or clear the range.
 
 #### Row waveforms
 
@@ -255,6 +258,8 @@ Drag origin decides the payload:
 - Must: Chips show the full path, not leaf-only.
 - Must: Tags have color. A tag may set its own color or inherit from its parent (recursively).
 - Must: Dedicated tag management UI in v1 (screen/panel; placement is design's): browse the taxonomy, rename, add tags/categories, reparent/move, set own color or inherit, delete tags.
+- Must: Create tags inline in the tree. Open an insertion gap while dragging to show the intended parent and sibling order. Provide a searchable parent picker and buttons to reorder siblings without dragging.
+- Must: Apply tag changes to multiple selected samples together. Show mixed assignments and keep the apply operation as one undo step.
 - Must: Deleting a tag is allowed even if samples still use it. After confirm, remove that tag from all samples.
 - Must: Deleting a parent tag cascade-deletes its children, also after confirm (dialog must make the cascade clear).
 - Out of v1 for tag management: merge tags; reset taxonomy to shipped defaults.
@@ -267,15 +272,15 @@ Drag origin decides the payload:
 
 ### 4.11 Search
 
-- Must: Omni search field (ADSR-style): free text and structured chips in one control (folder, BPM range, tags, key, …).
+- Must: The search field accepts free text and editable BPM, tag, key, and type filters. Full view shows chips in the field. Compact view lists committed filters in Filters and shows the draft chip while its editor is open.
 - Must: Free text is fuzzy (name and other agreed text fields).
 - Must: Highlight matching text in results (e.g. name column).
 - Must: Tag chips with hierarchy-aware autocomplete. All tags live in **one** TAG chip (includes joined by `+`, excludes with `NOT`).
 - Must: BPM range chip; half/double-time include toggle default Off, inline (not settings-only), persists.
 - Must: Key chip; enharmonics always match (`Gb` ≡ `F#`); relative major/minor include toggle default Off, inline, persists.
-- Must: Folder click → removable folder chip.
+- Must: Choose folder scope from the always-visible scope picker or the folder sidebar. Favorites combines with folder scope, text, and chips.
 - Must: Short typed triggers (`#`, `b:`/`bpm:`, `k:`/`key:`, `tag:`, `type:`) that open visual editors. Paste/Enter parse the canonical form. Nobody has to learn syntax to use the editors.
-- Should: One-shot / loop type filter (toolbar segmented control).
+- Must: Filter by loop or one-shot from Filters or the typed Type trigger.
 - Should: Find similar from the sample context menu (BPM ±3 and exact key).
 - Later: Saved searches (persist the canonical typed form). Smart/auto-updating collections can wait for that pass or after.
 
@@ -291,16 +296,16 @@ Drag origin decides the payload:
 - Must: Setting for new-file handling with two modes:
   - Auto-index (default), with an optional notification toggle
   - Ask before indexing: non-blocking prompt with Index / Skip, plus Index all / Skip all when multiple new files arrive together
-- Must: Indexing/analysis progress is visible and non-blocking (exact chrome is design's).
+- Must: Show indexing and analysis as passive progress in the sidebar. Compact view shows activity in the results toolbar. Keep the progress area at a stable height.
 - Must: After modify re-analyze: keep all user overrides (BPM, key, tags, type, etc.); refresh technical file info only (sample rate, bit depth, channels, duration, format, mtime/size, and similar). Do not overwrite creative metadata with new auto-detection.
 - Fallback (only if watch fails performance later): scan on launch + manual refresh. Do not ship both modes in v1.
 
 ### 4.13 Appearance
 
-- Must: Dark only in v1 (one shipped theme).
+- Must: Cobalt is the default when there is no saved theme. Preferences offer Cobalt, Nocturne, Ink, Graphite, and Snow. Keep the saved choice on upgrade.
 - Must: Dense, readable metadata; clear selected and playing states.
 - Must: Colors and other theme tokens live outside components (dedicated theme files / token tables). Adding or changing a theme later must not require hunting through UI code for hex values.
-- Later: Additional themes (including light) can ship by adding theme definitions; no v1 theme picker required.
+- Must: Settings has Appearance, Playback, Library, Analysis, Shortcuts, and About. The update prompt and About show the notes supplied with an available release.
 
 ### 4.14 Localization
 

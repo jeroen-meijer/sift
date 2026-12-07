@@ -13,7 +13,7 @@ Related: [loudline](https://github.com/jeroen-meijer/loudline) (same author) is 
 | Layer | Choice | Role |
 |-------|--------|------|
 | Desktop shell | Tauri 2 | Window, IPC, permissions, installers (macOS + Windows) |
-| UI | React 19 + TypeScript + Vite | Dense chrome matching Claude Design mockups (chips, table, dialogs) |
+| UI | React 19 + TypeScript + Vite | Library and Compact layouts share search, sample table, waveform, and dialogs |
 | Tooling | Bun | Same as loudline: install, scripts, `tauri:dev` / `tauri:build` |
 | Audio I/O | Rust `cpal` | Preview playback to a chosen output device |
 | Decode | Rust `symphonia` | WAV, AIFF, FLAC, MP3, AAC/M4A, OGG, Opus |
@@ -41,7 +41,7 @@ Rust owns everything that must stay fast or durable under a large library:
 
 The WebView owns layout and interaction chrome:
 
-- Omni search + chips, folder/tag sidebars, sample table virtualization
+- Search and filter chips, folder navigation, tag management, and sample table virtualization
 - Detail waveform *drawing* and pointer interaction (playhead, selection, snap UI)
 - Settings, dialogs, context menus
 - Status bar copy
@@ -54,7 +54,7 @@ Loudline runs metering and preview in the WebView, which fits one-file loudness 
 
 ## Why Tauri (and why not only Rust UI)
 
-Claude Design mockups are dense VS Code-like chrome (chip bar, virtualized table, dual-pane waveform, purple-dark theme). React matches that shape quickly. Loudline already ships Tauri 2 + React 19 + Vite + Bun, so packaging and habits transfer.
+React renders the workspace, its compact layout, and the settings and tag dialogs. Loudline already ships Tauri 2 + React 19 + Vite + Bun, so packaging and habits transfer.
 
 Spec needs native-speed audio, analysis, and I/O in the same process. The WebView is UI only.
 
@@ -105,7 +105,7 @@ Exact versions pinned at scaffold time. Rechecked 2026-09-22: the set below is s
 - Bun for scripts
 - Tests: Vitest under `src/`; WebdriverIO under `e2e/` (browser mode + native embedded). How-to: [testing.md](testing.md). Research: [e2e-testing.md](../research/e2e-testing.md).
 - i18n: `i18next` + `react-i18next`. Playbook: [localization.md](localization.md). Strings only in `src/locales/<lang>/…` JSON. Components use keys (`t("…")`), never user-facing literals.
-- Theming: CSS variables (or a small token module) owned by `src/themes/<name>.css` (or equivalent). Components reference `var(--…)` / token names only. v1 ships one dark theme file; new themes are new files + a registry entry.
+- Theming: Shared CSS roles in `src/styles/tokens.css` provide colors for each palette. Components, theme cards, and waveform paint use the same roles.
 
 ### What not to swap casually
 
@@ -130,9 +130,8 @@ src/
       settings.json
       …
     # de/ … later
-  themes/
-    dark-default.css    # :root { --bg: …; --accent: …; }
-    # light.css later
+  styles/
+    tokens.css          # shared roles and theme palettes
   i18n/
     index.ts            # init + locale list
   theme/

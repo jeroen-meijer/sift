@@ -5,7 +5,7 @@ import {
   assertE2eBinaryExists,
   e2eAppBinary,
   repoRoot,
-} from "./helpers/mockBoot.js";
+} from "./helpers/paths.js";
 
 assertE2eBinaryExists();
 

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEV_SERVER_URL, repoRoot } from "./helpers/mockBoot.js";
+import { DEV_SERVER_URL, repoRoot } from "./helpers/paths.js";
 
 const e2eRoot = dirname(fileURLToPath(import.meta.url));
 
@@ -23,7 +23,7 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
 }
 
 /**
- * Renderer E2E: Chrome + Vite, Tauri `invoke` mocked by @wdio/tauri-service.
+ * Renderer E2E: Chrome + Vite, with the Tauri IPC mock installed by the fixture.
  * No Rust binary. See docs/reference/testing.md.
  */
 export const config: WebdriverIO.Config = {
@@ -46,10 +46,6 @@ export const config: WebdriverIO.Config = {
           "--disable-dev-shm-usage",
         ],
       },
-      "wdio:tauriServiceOptions": {
-        mode: "browser",
-        devServerUrl: DEV_SERVER_URL,
-      },
     },
   ],
   logLevel: "warn",
@@ -57,15 +53,6 @@ export const config: WebdriverIO.Config = {
   waitforTimeout: 10_000,
   connectionRetryTimeout: 120_000,
   connectionRetryCount: 2,
-  services: [
-    [
-      "@wdio/tauri-service",
-      {
-        mode: "browser",
-        devServerUrl: DEV_SERVER_URL,
-      },
-    ],
-  ],
   framework: "mocha",
   reporters: ["spec"],
   mochaOpts: {

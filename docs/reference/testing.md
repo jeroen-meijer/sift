@@ -55,7 +55,7 @@ Skip desktop E2E when a unit test already covers it.
 ### WDIO browser mode (renderer E2E)
 
 - Add `e2e/specs/browser/<feature>.spec.ts`.
-- For cold start, call `mockEmptyLibraryBoot()` from `e2e/helpers/mockBoot.ts` (or extend that helper) so every `invoke` on the path is mocked.
+- For cold start, use the [empty library fixture](../../e2e/fixtures/empty-library.html) or a fixture that installs Tauri IPC mocks before importing the renderer entry point.
 - Drive the DOM with `$` / `expect` (WebdriverIO). Prefer stable selectors (class or role). Skip brittle copy when a class exists (for example `.first-launch`).
 - Run: `bun run test:e2e:browser` (starts Vite in `onPrepare`).
 
@@ -106,7 +106,7 @@ These apply to every agent in this repo (Cursor, Claude Code, and similar).
 
 1. Read this file. Do not invent a one-off harness.
 2. Prefer adding or extending a test in the repo over a throwaway script.
-3. For UI, start with browser mode and `browser.tauri.mock(...)` for every `invoke` on the path. Use or extend `e2e/helpers/mockBoot.ts` for cold start.
+3. For UI, start with browser mode and mock every `invoke` on the path. Install the mocks in the fixture before the renderer starts.
 4. Move to tauri mode only if the behavior needs real Rust, disk, or audio.
 5. Do not say "tested in the real app" unless `test:e2e:tauri` ran (or the user accepted an explicit manual `tauri:dev` checklist).
 6. Say what you ran and where the new or updated tests live.

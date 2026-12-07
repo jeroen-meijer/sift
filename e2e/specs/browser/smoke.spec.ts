@@ -1,16 +1,14 @@
 describe("Sift shell (browser mode)", () => {
-  beforeEach(async () => {
-    await browser.url("http://localhost:1420/");
-    const { mockEmptyLibraryBoot } = await import("../../helpers/mockBoot.ts");
-    await mockEmptyLibraryBoot();
-    // Second navigation: boot invokes run after mocks are registered for this document.
-    await browser.url("http://localhost:1420/");
-    await mockEmptyLibraryBoot();
-  });
-
-  it("shows first-run after mocked empty library boot", async () => {
+  it("opens first run and lets users reach Settings before adding audio", async () => {
+    await browser.url("http://localhost:1420/e2e/fixtures/empty-library.html");
     const firstLaunch = await $(".first-launch");
     await firstLaunch.waitForExist({ timeout: 15_000 });
-    await expect(firstLaunch).toBeExisting();
+    await expect(firstLaunch.$("button")).toHaveText("Choose a folder…");
+    await expect($("html")).toHaveAttribute("data-theme", "cobalt");
+    await $(".titlebar-settings").click();
+    await expect($(".settings-sections h2")).toHaveText("Appearance");
+    await $(".settings-nav").$("button=About").click();
+    await expect($(".settings-sections h2")).toHaveText("About");
+    await expect($("button=Check for updates")).toBeDisplayed();
   });
 });
