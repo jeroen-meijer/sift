@@ -1,29 +1,49 @@
+#![cfg_attr(not(feature = "desktop"), allow(dead_code))]
+
+#[cfg(feature = "desktop")]
 mod analyze;
 mod audio;
+#[cfg(feature = "desktop")]
 mod changes;
+#[cfg(feature = "desktop")]
 mod commands;
 mod db;
 mod error;
 mod error_codes;
+#[cfg(feature = "desktop")]
 mod fs_dates;
 mod fs_ready;
 mod ids;
+#[cfg(feature = "desktop")]
 mod indexer;
+#[cfg(feature = "desktop")]
 mod library;
+#[cfg(feature = "desktop")]
 mod meta_source;
+#[cfg(feature = "native-browser")]
+pub mod native_browser;
 mod paths;
+#[cfg(feature = "desktop")]
 mod perf_budgets;
 mod profile_log;
+#[cfg(feature = "desktop")]
 mod samples;
+#[cfg(feature = "desktop")]
 mod splice;
+#[cfg(feature = "desktop")]
 mod state;
+#[cfg(feature = "desktop")]
 mod tags;
+#[cfg(feature = "desktop")]
 mod undo;
+#[cfg(feature = "desktop")]
 mod watch;
+#[cfg(feature = "desktop")]
 mod window_motion;
 
 /// Hot-path APIs for Criterion benches and soft perf budget tests.
 /// Not part of the Tauri IPC surface.
+#[cfg(feature = "desktop")]
 pub mod perf {
     pub use crate::analyze::{AnalysisInput, Analyzer, HeuristicAnalyzer, PathTokenAnalyzer};
     pub use crate::audio::decode::{DecodedAudio, decode_file, to_mono};
@@ -31,13 +51,19 @@ pub mod perf {
     pub use crate::audio::peaks::{DEFAULT_BUCKETS, generate_peaks};
 }
 
+#[cfg(feature = "desktop")]
 use state::AppState;
+#[cfg(feature = "desktop")]
 use std::sync::Arc;
+#[cfg(feature = "desktop")]
 use std::time::Instant;
 
+#[cfg(feature = "desktop")]
 use tauri::webview::PageLoadEvent;
+#[cfg(feature = "desktop")]
 use tauri::{Manager, WindowEvent};
 
+#[cfg(feature = "desktop")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 // Tauri entry: `generate_context!` expands to a `process::exit`, and init failures
 // are unrecoverable, so this is the one place that may panic.

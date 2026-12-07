@@ -509,6 +509,13 @@ pub fn read_cached_peaks(peaks_dir: &Path, sample_id: i64) -> Option<PeakData> {
     read_peakfile(&peak_path(peaks_dir, sample_id), Some(DEFAULT_BUCKETS))
 }
 
+#[cfg(feature = "native-browser")]
+pub fn inspect_cached_peaks(peaks_dir: &Path, sample_id: i64) -> Option<PeakData> {
+    read_peakfile_inner(&peak_path(peaks_dir, sample_id), Some(DEFAULT_BUCKETS))
+        .ok()
+        .flatten()
+}
+
 /// Placeholder for a local sample whose peakfile does not exist yet
 /// (`bucket_count == 0`). The UI shows a flat line and refetches later.
 pub const fn not_ready_peaks() -> PeakData {
