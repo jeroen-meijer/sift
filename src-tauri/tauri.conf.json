@@ -16,14 +16,19 @@
         "title": "Sift",
         "width": 1440,
         "height": 900,
-        "minWidth": 480,
-        "minHeight": 420,
+        "minWidth": 900,
+        "minHeight": 620,
+        "maxWidth": 2560,
+        "maxHeight": 1600,
         "resizable": true,
         "fullscreen": false,
         "backgroundColor": "#151619",
         "visible": false,
         "titleBarStyle": "Overlay",
-        "trafficLightPosition": { "x": 15, "y": 24 },
+        "trafficLightPosition": {
+          "x": 15,
+          "y": 24
+        },
         "hiddenTitle": true
       }
     ],

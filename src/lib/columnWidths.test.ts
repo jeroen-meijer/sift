@@ -15,7 +15,7 @@ describe("columnGridTemplate", () => {
     );
     expect(template.startsWith("31px ")).toBe(true);
     expect(template).toContain(
-      `minmax(${String(MIN_COLUMN_WIDTHS.name)}px, 1fr)`,
+      "minmax(120px, 1fr)",
     );
     expect(template).toContain(
       `${String(DEFAULT_COLUMN_WIDTHS.type)}px`,
@@ -31,9 +31,11 @@ describe("columnGridTemplate", () => {
     expect(template).toContain(`${String(MIN_COLUMN_WIDTHS.bpm)}px`);
   });
 
-  it("keeps an explicit 720px name and maps the legacy default to flexible", () => {
-    expect(mergeColumnWidths({ name: 720 }).name).toBe(0);
-    expect(mergeColumnWidths({ name: 720, unit: "px" }).name).toBe(720);
-    expect(minimumTableWidth(["name"], { ...DEFAULT_COLUMN_WIDTHS, name: 720 })).toBe(815);
+  it("keeps saved metadata widths and gives Name the same minimum for older settings", () => {
+    const stored = { name: 720, bpm: 80 };
+    const widths = mergeColumnWidths(stored);
+    expect(widths).not.toHaveProperty("name");
+    expect(widths.bpm).toBe(80);
+    expect(minimumTableWidth(["name"], widths)).toBe(209);
   });
 });

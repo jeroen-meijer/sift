@@ -1,8 +1,12 @@
+import { invoke } from "@tauri-apps/api/core";
 import { currentMonitor, getCurrentWindow, LogicalSize, monitorFromPoint, PhysicalPosition } from "@tauri-apps/api/window";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { motionMs, prefersReducedMotion } from "../ui/motion";
+import { isApplePlatform, isWindowsPlatform } from "./bindings";
 import { parseInvokeError } from "./appError";
 import { showAppError } from "./errorToastStore";
 import { readWindowWorkspace, saveWindowWorkspace, type WindowBounds } from "./workspace";
+import { fitWindowBounds, WINDOW_LIMITS } from "./workspaceWindowBounds";
 
 function readBounds(previous?: WindowBounds): Promise<WindowBounds> {
   const win = getCurrentWindow();
@@ -14,17 +18,24 @@ function readBounds(previous?: WindowBounds): Promise<WindowBounds> {
     });
 }
 
-async function applyBounds(bounds: WindowBounds) {
+async function applyBounds(bounds: WindowBounds, compact: boolean, animate = false) {
   const win = getCurrentWindow();
   const monitor = await monitorFromPoint(bounds.x, bounds.y) ?? await currentMonitor();
   const area = monitor?.workArea;
   const scale = monitor?.scaleFactor ?? await win.scaleFactor();
   const available = area?.size.toLogical(scale);
+  const { width, height, limits } = fitWindowBounds(bounds, compact, available);
   if (await win.isMaximized()) await win.unmaximize();
-  await win.setSize(new LogicalSize(
-    Math.min(bounds.width, available?.width ?? bounds.width),
-    Math.min(bounds.height, available?.height ?? bounds.height),
-  ));
+  await win.setSizeConstraints({
+    minWidth: Math.min(WINDOW_LIMITS.compact.minWidth, limits.minWidth),
+    minHeight: Math.min(WINDOW_LIMITS.compact.minHeight, limits.minHeight),
+    maxWidth: WINDOW_LIMITS.full.maxWidth,
+    maxHeight: WINDOW_LIMITS.full.maxHeight,
+  });
+  if (animate) await invoke("animate_workspace_resize", { width, height });
+  else await win.setSize(new LogicalSize(width, height));
+  await win.setSizeConstraints(limits);
+  if (isApplePlatform() || isWindowsPlatform()) await win.setMaximizable(!compact);
   if (area) {
     const outer = await win.outerSize();
     const { position, size } = area;
@@ -33,10 +44,10 @@ async function applyBounds(bounds: WindowBounds) {
       Math.max(position.y, Math.min(bounds.y, position.y + size.height - outer.height)),
     ));
   }
-  if (bounds.maximized) await win.maximize();
+  if (bounds.maximized && !compact) await win.maximize();
 }
 
-export function useWorkspaceWindow() {
+export function useWorkspaceWindow(content: RefObject<HTMLElement | null>) {
   const [saved] = useState(readWindowWorkspace);
   const workspace = useRef(saved);
   const [compact, setCompact] = useState(saved.compact);
@@ -50,7 +61,7 @@ export function useWorkspaceWindow() {
     const target = saved[saved.compact ? "small" : "full"];
     if (!target) { setReady(true); return; }
     let active = true;
-    restoration.current ??= applyBounds(target).catch(console.error);
+    restoration.current ??= applyBounds(target, saved.compact).catch(console.error);
     void restoration.current.then(() => { if (active) setReady(true); });
     return () => { active = false; };
   }, [saved]);
@@ -90,6 +101,13 @@ export function useWorkspaceWindow() {
     const state = workspace.current;
     const source = state.compact ? "small" : "full";
     const destination = state.compact ? "full" : "small";
+    const nextCompact = !state.compact;
+    const animate = !prefersReducedMotion();
+    const element = content.current;
+    const fade = (from: number, to: number) => animate && element?.animate(
+      { opacity: [from, to] }, { duration: motionMs("--motion-base"), easing: "ease-out", fill: "both" },
+    );
+    let outgoing: Animation | false | undefined;
     let before: WindowBounds | undefined;
     try {
       before = await readBounds(state[source]);
@@ -97,15 +115,22 @@ export function useWorkspaceWindow() {
       const target = desired
         ? { ...desired, x: before.x, y: before.y }
         : { ...before, width: state.compact ? 1440 : 480, height: state.compact ? 900 : 680, maximized: false };
-      await applyBounds(target);
+      outgoing = fade(1, .18);
+      if (outgoing) await outgoing.finished;
+      await applyBounds(target, nextCompact, animate);
       const after = await readBounds(target);
-      workspace.current = { compact: !state.compact, [source]: before, [destination]: after };
+      workspace.current = { compact: nextCompact, [source]: before, [destination]: after };
       saveWindowWorkspace(workspace.current);
-      setCompact(!state.compact);
+      setCompact(nextCompact);
     } catch (error) {
-      if (before) await applyBounds(before).catch(console.error);
+      if (before) await applyBounds(before, state.compact).catch(console.error);
       showAppError(parseInvokeError(error));
     } finally {
+      if (outgoing) {
+        outgoing.cancel();
+        const incoming = fade(.18, 1);
+        if (incoming) void incoming.finished.then(() => { incoming.cancel(); }, () => undefined);
+      }
       switching.current = false;
       setResizing(false);
     }

@@ -20,6 +20,7 @@ import {
 } from '../lib/folderPaths';
 import type { FolderNode } from '../lib/ipc';
 import { useRenderTiming } from '../lib/profile';
+import { ChromeButton } from '../ui/ChromeButton';
 import { StatusBar } from './StatusBar';
 import { FolderMenu, type FolderAction } from './FolderMenu';
 
@@ -370,22 +371,20 @@ export const FolderSidebar = memo(function FolderSidebar({
   return (
     <aside className='sidebar'>
       <div className='sidebar-home'>
-        <button type='button' className="sidebar-action" aria-pressed={folderSelection == null} onClick={() => { onSelectFolder(null); }}>
+        <ChromeButton layout='row' className='sidebar-action' aria-pressed={folderSelection == null} onClick={() => { onSelectFolder(null); }}>
           <ListBulletsIcon size={16} />{t('sidebar.allSamples')}
-        </button>
+        </ChromeButton>
       </div>
       <div className='sidebar-folders'>
         <div className='sidebar-header'>
           <span>{t('sidebar.folders')}</span>
-          <button
-            type='button'
-            className='btn-icon btn-icon-sm'
+          <ChromeButton className='sidebar-add'
             title={t('sidebar.addRoot')}
             aria-label={t('sidebar.addRoot')}
             onClick={onAddRoot}
           >
             <PlusIcon size={12} />
-          </button>
+          </ChromeButton>
         </div>
         <div className='sidebar-scroll' ref={scrollRef} role='tree' aria-label={t('sidebar.folders')}>
           {folders.length === 0 ? (
@@ -422,11 +421,10 @@ export const FolderSidebar = memo(function FolderSidebar({
                       setMenu({ x: e.clientX, y: e.clientY, node });
                     }}
                   >
-                    {indent > 0 ? <span className='tree-pad' style={{ width: indent }} /> : null}
                     {hasKids ? (
-                      <button
-                        type='button'
+                      <ChromeButton
                         className='tree-caret'
+                        style={{ insetInlineStart: 2 + indent }}
                         aria-label={isExpanded ? t('sidebar.collapseRoot') : t('sidebar.expandRoot')}
                         tabIndex={-1}
                         onClick={(e) => {
@@ -439,13 +437,13 @@ export const FolderSidebar = memo(function FolderSidebar({
                           weight='bold'
                           className={`tree-caret-icon${isExpanded ? ' open' : ''}`}
                         />
-                      </button>
-                    ) : (
-                      <span className='tree-pad tree-caret-spacer' aria-hidden />
-                    )}
-                    <button
-                      type='button'
+                      </ChromeButton>
+                    ) : null}
+                    <ChromeButton
+                      layout='row'
                       className='tree-label'
+                      selected={selected}
+                      style={{ paddingInlineStart: 23 + indent }}
                       tabIndex={-1}
                       onClick={(e) => {
                         onFolderActivate(node, e.altKey);
@@ -456,7 +454,7 @@ export const FolderSidebar = memo(function FolderSidebar({
                       {node.favorite ? (
                         <StarIcon size={9} weight='fill' className='tree-fav' />
                       ) : null}
-                    </button>
+                    </ChromeButton>
                   </div>
                 );
               })}
@@ -467,12 +465,12 @@ export const FolderSidebar = memo(function FolderSidebar({
 
       <StatusBar fileCount={fileCount} waiting={waiting} />
       <div className='sidebar-footer'>
-        <button type='button' className='sidebar-action' onClick={onManageTags}>
+        <ChromeButton layout='row' className='sidebar-action' onClick={onManageTags}>
           <TagIcon size={16} />{t('sidebar.manageTags')}
-        </button>
-        <button type='button' className='sidebar-action' onClick={onSettings}>
+        </ChromeButton>
+        <ChromeButton layout='row' className='sidebar-action' onClick={onSettings}>
           <GearIcon size={16} />{tc('chrome.settings')}
-        </button>
+        </ChromeButton>
       </div>
       {menu ? (
         <FolderMenu

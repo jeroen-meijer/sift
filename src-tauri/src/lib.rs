@@ -20,6 +20,7 @@ mod state;
 mod tags;
 mod undo;
 mod watch;
+mod window_motion;
 
 /// Hot-path APIs for Criterion benches and soft perf budget tests.
 /// Not part of the Tauri IPC surface.
@@ -168,6 +169,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            window_motion::animate_workspace_resize,
             commands::get_settings,
             commands::set_setting,
             commands::set_analysis_range,

@@ -1,4 +1,5 @@
 import { EMPTY_OMNI, type OmniState } from "./omni";
+import { WINDOW_LIMITS } from "./workspaceWindowBounds";
 
 export interface WindowBounds {
   width: number;
@@ -69,7 +70,7 @@ export function saveLibraryWorkspace(value: Partial<LibraryWorkspace>) {
 function windowBounds(value: unknown): WindowBounds | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { width, height, x, y, maximized } = value as Partial<WindowBounds>;
-  if (!isNumber(width) || !isNumber(height) || !isNumber(x) || !isNumber(y) || width < 480 || height < 420) return undefined;
+  if (!isNumber(width) || !isNumber(height) || !isNumber(x) || !isNumber(y) || width < WINDOW_LIMITS.compact.minWidth || height < WINDOW_LIMITS.compact.minHeight) return undefined;
   return { width, height, x, y, maximized: maximized === true };
 }
 

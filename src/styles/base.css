@@ -98,6 +98,43 @@ button {
 
 /* buttons */
 
+.chrome-button {
+  --chrome-height: 26px;
+  --chrome-padding: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 7px;
+  height: var(--chrome-height);
+  padding-inline: var(--chrome-padding);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  white-space: nowrap;
+}
+.chrome-button > svg { flex: none; }
+.chrome-button--icon { width: var(--chrome-height); padding: 0; }
+.chrome-button--row {
+  --chrome-height: 32px;
+  --chrome-padding: 10px;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+.chrome-button:is([aria-pressed="true"], [aria-expanded="true"], [data-selected]) {
+  background: var(--color-row-selected);
+  color: var(--color-text);
+}
+.chrome-button:hover:not(:disabled) { background: var(--color-hover); color: var(--color-text); }
+.chrome-button:active:not(:disabled) { background: var(--color-accent-selected); color: var(--color-text); }
+.chrome-button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.chrome-button:disabled { opacity: .5; cursor: default; }
+
 .btn {
   display: inline-flex;
   align-items: center;

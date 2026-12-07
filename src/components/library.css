@@ -685,69 +685,15 @@
 .sidebar-home { margin: 4px 0 7px; }
 .sidebar-home::after { content: ""; display: block; border-bottom: 1px solid var(--color-hairline); margin: 14px 8px 0; }
 
-.sidebar-action {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  text-align: start;
-}
-.sidebar-action:hover { background: var(--color-hover); color: var(--color-text); }
-.sidebar-action[aria-pressed="true"] { background: var(--color-row-selected); color: var(--color-text); }
-.sidebar-action[aria-pressed="true"] svg { color: var(--color-accent-highlight); }
-
-.tree-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  inset-inline: 9px;
-  padding: 0 10px 0 4px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.tree-row.root {
-  color: var(--color-text);
-}
-
-.tree-row:hover {
-  background: color-mix(in srgb, var(--color-text) 5%, transparent);
-  color: var(--color-text);
-}
-
-.tree-row.selected {
-  background: var(--color-row-selected);
-  color: var(--color-text-selected);
-}
-
-.tree-row.selected .tree-icon {
-  color: var(--color-accent-highlight);
-}
-
-.tree-row.selected .tree-count {
-  color: var(--color-count-selected);
-}
-
+.sidebar-action[aria-pressed="true"] svg, .tree-label[data-selected] > svg:first-child { color: var(--color-accent-highlight); }
+.sidebar-add { --chrome-height: 22px; }
+.tree-row { inset-inline: 9px; }
 .tree-caret {
-  display: grid;
-  place-items: center;
-  width: 12px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-dim);
+  --chrome-height: 18px;
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .tree-caret-icon {
@@ -757,10 +703,6 @@
 
 .tree-caret-icon.open {
   transform: rotate(90deg);
-}
-
-.tree-caret-spacer {
-  width: 12px;
 }
 
 .tree-row.tree-row-animating {
@@ -774,24 +716,7 @@
   }
 }
 
-.tree-pad {
-  flex: none;
-}
-
-.tree-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
+.tree-label { height: 100%; }
 
 .tree-row.root .tree-label {
   font-family: var(--font-body);
@@ -901,6 +826,8 @@
   cursor: col-resize;
 }
 
+.col-resize-leading { right: auto; left: -3px; }
+
 .col-resize::after {
   content: '';
   position: absolute;
@@ -939,6 +866,13 @@ body.col-reordering * {
   position: relative;
   flex: 1;
   overflow: auto;
+}
+
+.sample-table-populated::-webkit-scrollbar-track:vertical {
+  background-color: var(--color-results);
+  background-image: linear-gradient(transparent calc(var(--row-height) - 1px), var(--color-hairline) 0);
+  background-size: 100% var(--row-height);
+  background-position: 0 var(--sample-scroll-y, 0px);
 }
 
 /* Row lines painted by the list itself, matching each row's bottom hairline.

@@ -7,6 +7,7 @@ import { folderChipLabel } from "../lib/omni";
 import { SEARCH_INPUT_ATTRS } from "../lib/searchInputAttrs";
 import { tagPalette } from "../lib/tagColors";
 import { CopyableText } from "../ui/CopyableText";
+import { ChromeButton } from "../ui/ChromeButton";
 import { Popover } from "../ui/Popover";
 import { PillSelect } from "../ui/PillSelect";
 import { TagPill } from "../ui/TagPill";
@@ -56,10 +57,10 @@ export function SampleInspector({ sample, allTags, roots, onToggleFavorite, onAd
       <h2>{t("inspector.title")}</h2>
       <div className="inspector-identity">
         <strong title={sample.filename}>{base}<span className="name-ext">{ext}</span></strong>
-        <button type="button" className="btn-icon detail-fav" aria-label={t("inspector.favorite")}
+        <ChromeButton className="detail-fav" aria-label={t("inspector.favorite")}
           aria-pressed={sample.favorite} onClick={onToggleFavorite}>
           <StarIcon size={16} weight={sample.favorite ? "fill" : "regular"} />
-        </button>
+        </ChromeButton>
       </div>
       <CopyableText text={sample.path} display={displayPath} />
       <dl className="inspector-metadata">

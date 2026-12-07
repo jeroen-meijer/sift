@@ -199,10 +199,10 @@ describe("SampleTable", () => {
     const initial = grid?.getAttribute("style");
     fireEvent.pointerDown(handle, { button: 0, clientX: 120, pointerId: 1 });
     expect(grid?.getAttribute("style")).toBe(initial);
-    fireEvent.pointerMove(window, { clientX: 155, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 85, pointerId: 1 });
     expect(grid?.getAttribute("style")).toContain("81px");
     expect(onColumnWidthsChange).not.toHaveBeenCalled();
-    fireEvent.pointerUp(window, { clientX: 155, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 85, pointerId: 1 });
     expect(onColumnWidthsChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ bpm: 81 }));
     expect(onSort).not.toHaveBeenCalled();
   });

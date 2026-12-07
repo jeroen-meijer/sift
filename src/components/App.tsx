@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keys, matchesBinding } from "../lib/bindings";
 import {
@@ -67,7 +67,8 @@ export function App() {
 
   const [tagFilterRequest, setTagFilterRequest] = useState<{ path: string } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() => readLibraryWorkspace().inspectorOpen);
-  const workspaceWindow = useWorkspaceWindow();
+  const workspaceContent = useRef<HTMLDivElement>(null);
+  const workspaceWindow = useWorkspaceWindow(workspaceContent);
   const windowReady = workspaceWindow.ready;
   useEffect(() => { saveLibraryWorkspace({ inspectorOpen }); }, [inspectorOpen]);
   const [view, setView] = useState<View>("library");
@@ -334,25 +335,27 @@ export function App() {
       {mode === "empty" ? <FirstLaunch onAddFolder={addRoot} /> : null}
 
       {mode === "library" ? (
-        <LibraryView
-          settings={settings}
-          onSettingChange={setSetting}
-          stats={liveStats}
-          folders={folders}
-          tags={tags}
-          refreshToken={refreshToken}
-          onRefreshLibrary={refreshLibrary}
-          onAddRoot={addRoot}
-          waitingFiles={askPaths.length}
-          onReviewFiles={() => { setAskVisible(true); }}
-          onManageTags={() => {
-            setView("tags");
-          }}
-          inspectorOpen={inspectorOpen}
-          tagFilterRequest={tagFilterRequest}
-          outputDevices={outputDevices}
-          onSettings={() => { setView("settings"); }}
-        />
+        <div className="workspace-content" ref={workspaceContent}>
+          <LibraryView
+            settings={settings}
+            onSettingChange={setSetting}
+            stats={liveStats}
+            folders={folders}
+            tags={tags}
+            refreshToken={refreshToken}
+            onRefreshLibrary={refreshLibrary}
+            onAddRoot={addRoot}
+            waitingFiles={askPaths.length}
+            onReviewFiles={() => { setAskVisible(true); }}
+            onManageTags={() => {
+              setView("tags");
+            }}
+            inspectorOpen={inspectorOpen}
+            tagFilterRequest={tagFilterRequest}
+            outputDevices={outputDevices}
+            onSettings={() => { setView("settings"); }}
+          />
+        </div>
       ) : null}
 
       {view === "settings" ? (

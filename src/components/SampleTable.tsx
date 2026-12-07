@@ -163,6 +163,7 @@ export const SampleTable = memo(function SampleTable({
     baseline: TrackWidths;
     draft: TrackWidths | null;
     compact: boolean;
+    fromLeft: boolean;
   } | null>(null);
   const reorderRef = useRef<{
     column: TableColumn;
@@ -190,6 +191,17 @@ export const SampleTable = memo(function SampleTable({
   const minWidth = minimumTableWidth(columns, effectiveWidths);
   const showWaveforms = !hiddenColumns.has("wave");
   const orderKey = effectiveOrder.join(",");
+
+  useLayoutEffect(() => {
+    const body = scrollRef.current;
+    const header = headerRef.current;
+    if (!body || !header) return;
+    const syncViewportWidth = () => { header.style.width = `${String(body.clientWidth)}px`; };
+    const observer = new ResizeObserver(syncViewportWidth);
+    observer.observe(body);
+    syncViewportWidth();
+    return () => { observer.disconnect(); };
+  }, []);
 
   const virtualizer = useVirtualizer({
     count: samples.length,
@@ -394,7 +406,8 @@ export const SampleTable = memo(function SampleTable({
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (drag?.pointerId !== e.pointerId) return;
-      const next = clampColumnWidth(drag.column, drag.startWidth + (e.clientX - drag.startX));
+      const delta = e.clientX - drag.startX;
+      const next = clampColumnWidth(drag.column, drag.startWidth + (drag.fromLeft ? -delta : delta));
       if (next === drag.startWidth && !drag.draft) return;
       drag.draft = { ...drag.baseline, [drag.column]: next };
       setDraftWidths(drag.draft);
@@ -483,7 +496,7 @@ export const SampleTable = memo(function SampleTable({
 
   const template = columnGridTemplate(columns, effectiveWidths);
 
-  const startResize = (column: ResizableColumn, e: React.PointerEvent) => {
+  const startResize = (column: ResizableColumn, fromLeft: boolean, e: React.PointerEvent) => {
     if (e.button !== 0 || reorderRef.current || dragRef.current) return;
     e.preventDefault();
     e.stopPropagation();
@@ -491,10 +504,6 @@ export const SampleTable = memo(function SampleTable({
     const rendered = header?.getBoundingClientRect().width;
     const startWidth = clampColumnWidth(column, rendered ?? layoutWidths[column]);
     const { unit: _unit, compact: _compact, ...baseline } = layoutWidths;
-    if (baseline.name === 0) {
-      const nameWidth = headerRef.current?.querySelector('[data-col="name"]')?.getBoundingClientRect().width;
-      baseline.name = clampColumnWidth("name", nameWidth ?? 0);
-    }
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       column,
@@ -504,6 +513,7 @@ export const SampleTable = memo(function SampleTable({
       draft: null,
       pointerId: e.pointerId,
       compact: narrow,
+      fromLeft,
     };
     document.body.classList.add("col-resizing");
   };
@@ -559,6 +569,7 @@ export const SampleTable = memo(function SampleTable({
     const sortable = SORTABLE.has(column);
     const active = sortable && sortColumn === column;
     const resizable = isResizableColumn(column);
+    const resizeFromLeft = columns.indexOf(column) > columns.indexOf("name");
     return (
       <div key={column} className="col-header" data-col={column}>
         {sortable ? (
@@ -593,11 +604,11 @@ export const SampleTable = memo(function SampleTable({
         {resizable ? (
           <button
             type="button"
-            className="col-resize"
+            className={`col-resize${resizeFromLeft ? " col-resize-leading" : ""}`}
             tabIndex={-1}
             aria-label={t("table.resizeColumn", { column: label })}
             onPointerDown={(e) => {
-              startResize(column, e);
+              startResize(column, resizeFromLeft, e);
             }}
           />
         ) : null}
@@ -650,8 +661,9 @@ export const SampleTable = memo(function SampleTable({
           }}
         />
       ) : null}
-      <div className="sample-table-body" ref={scrollRef} role="listbox" aria-multiselectable
+      <div className={`sample-table-body${samples.length ? " sample-table-populated" : ""}`} ref={scrollRef} role="listbox" aria-multiselectable
         onScroll={(event) => {
+          event.currentTarget.style.setProperty("--sample-scroll-y", `${String(-Math.max(0, event.currentTarget.scrollTop))}px`);
           headerRef.current?.style.setProperty("transform", `translateX(-${String(event.currentTarget.scrollLeft)}px)`);
         }}>
         {/* Row lines are the container's background, so an area the browser has

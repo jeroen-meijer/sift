@@ -10,6 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { type OutputDevice, type SampleRow, type SnapMode } from "../lib/ipc";
 import type { PeakData, WaveformView as WaveformMode } from "../lib/ipc";
 import { Popover } from "../ui/Popover";
+import { ChromeButton } from "../ui/ChromeButton";
 import { splitFilename } from "../lib/format";
 import { readLibraryWorkspace, saveLibraryWorkspace } from "../lib/workspace";
 import { TransportBar } from "./TransportBar";
@@ -186,14 +187,14 @@ export const DetailPane = memo(function DetailPane({
         <div className="detail-identity">
           <DetailName name={sample.filename} onContextMenu={(event) => { onOpenMenu(event.clientX, event.clientY); }} />
         </div>
-        <button type="button" className="btn-icon" aria-label={t("detail.sampleActions")} aria-haspopup="menu" onClick={(event) => {
+        <ChromeButton aria-label={t("detail.sampleActions")} aria-haspopup="menu" onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           onOpenMenu(rect.left, rect.top);
-        }}><DotsThreeIcon size={18} /></button>
-        <button type="button" className={`btn-icon detail-fav${sample.favorite ? " on" : ""}`}
+        }}><DotsThreeIcon size={18} /></ChromeButton>
+        <ChromeButton className="detail-fav"
           aria-label={t("inspector.favorite")} aria-pressed={sample.favorite} onClick={onToggleFavorite}>
           <StarIcon size={16} weight={sample.favorite ? "fill" : "regular"} />
-        </button>
+        </ChromeButton>
         {selection ? (
           <div className="detail-selection">
             <button type="button" className="btn btn-secondary btn-sm" aria-expanded={selectionOpen}

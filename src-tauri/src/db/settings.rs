@@ -41,7 +41,6 @@ pub fn ensure_defaults(conn: &mut SqliteConnection, paths: &AppPaths) -> AppResu
         "clips_dir": paths.clips_dir.to_string_lossy(),
         "column_widths": {
             "unit": "px",
-            "name": 0,
             "folder": 135,
             "duration": 70,
             "source": 54,

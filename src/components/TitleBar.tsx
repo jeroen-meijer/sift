@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isWindowsPlatform } from "../lib/bindings";
 import { Menu } from "../ui/Menu";
+import { ChromeButton } from "../ui/ChromeButton";
 
 interface Props {
   onSettings: () => void;
@@ -29,20 +30,20 @@ interface Props {
   onToggleCompact: () => Promise<void>;
 }
 
-function beginDrag(e: React.MouseEvent) {
+function beginDrag(e: React.MouseEvent, canMaximize: boolean) {
   if (e.button !== 0) return;
   // Buttons and other controls keep normal clicks.
   if ((e.target as HTMLElement).closest("button, a, input, select, textarea")) return;
   e.preventDefault();
   const win = getCurrentWindow();
   if (e.detail === 2) {
-    void win.toggleMaximize();
+    if (canMaximize) void win.toggleMaximize();
     return;
   }
   void win.startDragging();
 }
 
-function WindowCaptionButtons() {
+function WindowCaptionButtons({ compact }: { compact: boolean }) {
   const { t } = useTranslation("common");
   const [maximized, setMaximized] = useState(false);
 
@@ -92,6 +93,7 @@ function WindowCaptionButtons() {
         className="titlebar-caption-btn"
         title={maximized ? t("chrome.restore") : t("chrome.maximize")}
         aria-label={maximized ? t("chrome.restore") : t("chrome.maximize")}
+        disabled={compact}
         onClick={() => {
           void win.toggleMaximize();
         }}
@@ -126,17 +128,17 @@ export function TitleBar({ onSettings, onTags, onAddFolder, inLibrary, inspector
     <header
       className={`titlebar${windowsChrome ? " titlebar--windows" : ""}${inLibrary ? " titlebar--library" : ""}`}
       data-tauri-drag-region
-      onMouseDown={beginDrag}
+      onMouseDown={(event) => { beginDrag(event, !compact && !resizing); }}
     >
       {!windowsChrome ? <div className="titlebar-spacer" aria-hidden data-tauri-drag-region /> : null}
       <div className="titlebar-title" data-tauri-drag-region>{t("appName")}</div>
-      <button type="button" className="titlebar-settings btn" onClick={onSettings}>
+      <ChromeButton layout="label" className="titlebar-settings" onClick={onSettings}>
         <GearIcon size={16} />{t("chrome.settings")}
-      </button>
+      </ChromeButton>
       <div className="titlebar-actions">
         {inLibrary ? (
           <>
-            <button type="button" className="titlebar-library-actions btn-icon" ref={actionRef}
+            <ChromeButton className="titlebar-library-actions" ref={actionRef}
               aria-label={t("chrome.libraryActions")} title={t("chrome.libraryActions")}
               aria-haspopup="menu" aria-expanded={actions != null}
               onClick={(event) => {
@@ -144,18 +146,18 @@ export function TitleBar({ onSettings, onTags, onAddFolder, inLibrary, inspector
                 setActions(actions ? null : { x: bounds.right - 220, y: bounds.bottom });
               }}>
               <DotsThreeIcon size={18} />
-            </button>
-            <button type="button" className="titlebar-view btn"
+            </ChromeButton>
+            <ChromeButton layout="label"
               disabled={resizing} onClick={() => { void onToggleCompact(); }}>
               {compact ? <ArrowsOutIcon size={15} /> : <ArrowsInIcon size={15} />}{viewLabel}
-            </button>
-            <button type="button" className="btn-icon titlebar-inspector" title={inspectorLabel}
+            </ChromeButton>
+            <ChromeButton className="titlebar-inspector" title={inspectorLabel}
               aria-label={inspectorLabel} aria-pressed={inspectorOpen} onClick={onToggleInspector}>
               <SidebarSimpleIcon size={18} weight={inspectorOpen ? "fill" : "regular"} />
-            </button>
+            </ChromeButton>
           </>
         ) : null}
-        {windowsChrome ? <WindowCaptionButtons /> : null}
+        {windowsChrome ? <WindowCaptionButtons compact={compact || resizing} /> : null}
       </div>
       {actions ? (
         <Menu {...actions} label={t("chrome.libraryActions")}
