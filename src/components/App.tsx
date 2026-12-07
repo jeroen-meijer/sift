@@ -26,13 +26,12 @@ import { ErrorToast } from "./ErrorToast";
 import { FirstLaunch } from "./FirstLaunch";
 import { LibraryView } from "./LibraryView";
 import { SettingsView } from "./SettingsView";
-import { StatusBar } from "./StatusBar";
 import { TagManagerView } from "./TagManagerView";
 import { TitleBar } from "./TitleBar";
 import { LibraryRecoveryDialog } from "./dialogs/LibraryRecoveryDialog";
 import { OverlapFolderDialog } from "./dialogs/OverlapFolderDialog";
 import { UpdateAvailableDialog } from "./dialogs/UpdateAvailableDialog";
-import { checkForAppUpdate, previewAvailableUpdate, type AvailableUpdate } from "../lib/updates";
+import { useAppUpdate } from "../lib/useAppUpdate";
 import "../styles/base.css";
 import "../ui/ui.css";
 import "./shell.css";
@@ -63,6 +62,7 @@ export function App() {
   const { t: tl } = useTranslation("library");
   const { settings, set: setSetting, loaded } = useSettings();
 
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [view, setView] = useState<View>("library");
   /** null until the first db_stats round-trip. Not the same as zero roots. */
   const [stats, setStats] = useState<DbStats | null>(null);
@@ -72,7 +72,6 @@ export function App() {
   const [refreshToken, setRefreshToken] = useState(0);
 
   const [askPaths, setAskPaths] = useState<string[]>([]);
-  const [launchUpdate, setLaunchUpdate] = useState<AvailableUpdate | null>(null);
   const [recoveryDismissed, setRecoveryDismissed] = useState(false);
   const [overlap, setOverlap] = useState<{
     reason: "nested" | "containsExisting";
@@ -81,6 +80,7 @@ export function App() {
   } | null>(null);
 
   const mode = shellMode(loaded, stats);
+  const updater = useAppUpdate(mode !== "boot");
 
   useLayoutEffect(() => {
     if (!loaded) return;
@@ -98,24 +98,6 @@ export function App() {
   useEffect(() => {
     void warmProfile();
   }, []);
-
-  /* After the shell leaves boot: check for updates (no-op in dev / offline). */
-  useEffect(() => {
-    if (mode === "boot") return;
-    const preview = previewAvailableUpdate();
-    if (preview != null) {
-      setLaunchUpdate(preview);
-      return;
-    }
-    let cancelled = false;
-    void checkForAppUpdate().then((outcome) => {
-      if (cancelled || outcome.kind !== "available") return;
-      setLaunchUpdate(outcome.available);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode]);
 
   const refreshLibrary = useCallback(() => {
     void loadLibrary({
@@ -295,6 +277,10 @@ export function App() {
   return (
     <div className="app-shell">
       <TitleBar
+        inLibrary={mode === "library"}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => { setInspectorOpen((value) => !value); }}
+        onAddFolder={addRoot}
         onSettings={() => {
           setView("settings");
         }}
@@ -311,7 +297,6 @@ export function App() {
               setView("settings");
             }}
           />
-          <StatusBar rootCount={0} fileCount={0} />
         </>
       ) : null}
 
@@ -329,6 +314,8 @@ export function App() {
             setView("tags");
           }}
           onAnalysisStart={onAnalysisStart}
+          inspectorOpen={inspectorOpen}
+          onSettings={() => { setView("settings"); }}
         />
       ) : null}
 
@@ -337,6 +324,7 @@ export function App() {
           settings={settings}
           onChange={setSetting}
           outputDevices={outputDevices}
+          updater={updater}
           stats={liveStats}
           onClose={() => {
             setView("library");
@@ -389,14 +377,7 @@ export function App() {
 
       <ErrorToast />
 
-      {launchUpdate != null ? (
-        <UpdateAvailableDialog
-          available={launchUpdate}
-          onDismiss={() => {
-            setLaunchUpdate(null);
-          }}
-        />
-      ) : null}
+      {updater.showPrompt ? <UpdateAvailableDialog updater={updater} /> : null}
 
       {showRecovery ? (
         <LibraryRecoveryDialog

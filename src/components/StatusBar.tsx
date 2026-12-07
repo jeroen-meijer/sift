@@ -1,80 +1,33 @@
-import { CircleNotchIcon } from "@phosphor-icons/react";
-import { useTranslation } from "react-i18next";
+import { PulseIcon } from "@phosphor-icons/react";
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { formatCount } from "../lib/format";
 import { analysisStore } from "../lib/liveStores";
 import { useStoreSelector } from "../lib/store";
 
 export type { AnalysisBar } from "../lib/liveStores";
 
-interface Props {
-  rootCount: number;
-  fileCount: number;
-  /** Rows the current query shows. Omitted on first launch. */
-  shownCount?: number | undefined;
-  /** True while the omni bar holds a query, which switches the count to "N results". */
-  filtered?: boolean;
-}
-
-/** Work progress comes from `analysisStore`, so ticks re-render only this bar. */
-export const StatusBar = memo(function StatusBar({
-  rootCount,
-  fileCount,
-  shownCount,
-  filtered = false,
-}: Props) {
+export const StatusBar = memo(function StatusBar({ fileCount, compact = false }: { fileCount: number; compact?: boolean }) {
   const { t } = useTranslation("common");
-  const analysis = useStoreSelector(analysisStore, (s) => s.bar);
-  const indeterminate = analysis?.total === 0;
-  const pct =
-    analysis && analysis.total > 0
-      ? Math.min(100, Math.round((analysis.done / analysis.total) * 100))
-      : 0;
-
-  const lead =
-    shownCount == null
-      ? null
-      : filtered
-        ? t("statusBar.results", { count: shownCount })
-        : t("statusBar.shown", { shown: formatCount(shownCount), total: formatCount(fileCount) });
-
+  const work = useStoreSelector(analysisStore, (state) => state.bar);
+  if (compact && !work) return null;
+  const label = work ? t("statusBar.analyzing") : t("statusBar.indexed");
+  const detail = work
+    ? work.total > 0
+      ? t("statusBar.processingProgress", { done: formatCount(work.done), total: formatCount(work.total) })
+      : t("statusBar.processingCount", { done: formatCount(work.done) })
+    : t("statusBar.samples", { count: fileCount });
   return (
-    <footer className="statusbar">
-      <div className="statusbar-left">
-        {lead ? (
-          <>
-            <span className="statusbar-lead">{lead}</span>
-            <span aria-hidden>·</span>
-          </>
-        ) : null}
-        <span>{t("statusBar.libraries", { count: rootCount })}</span>
-        <span aria-hidden>·</span>
-        <span>
-          {t(shownCount == null ? "statusBar.filesIndexed" : "statusBar.files", {
-            count: fileCount,
-            formatted: formatCount(fileCount),
-          })}
-        </span>
+    <div className={`statusbar${compact ? " statusbar-compact" : ""}`}>
+      <PulseIcon size={16} aria-hidden />
+      <div className="statusbar-copy">
+        <span role="status">{label}</span>
+        <span className="statusbar-hint">{detail}</span>
       </div>
-      {analysis ? (
-        <div className="statusbar-analysis">
-          <CircleNotchIcon size={12} className="statusbar-spin" />
-          <div className={`statusbar-bar${indeterminate ? " indeterminate" : ""}`} aria-hidden>
-            <div
-              className="statusbar-bar-fill"
-              style={indeterminate ? undefined : { width: `${pct}%` }}
-            />
-          </div>
-          <span className="statusbar-hint">
-            {indeterminate
-              ? t("statusBar.processingCount", { done: formatCount(analysis.done) })
-              : t("statusBar.processingProgress", {
-                  done: formatCount(analysis.done),
-                  total: formatCount(analysis.total),
-                })}
-          </span>
-        </div>
+      {work ? (
+        <progress className="statusbar-bar" aria-label={label}
+          {...(work.total > 0 ? { max: work.total, value: Math.min(work.done, work.total) } : {})} />
       ) : null}
-    </footer>
+    </div>
   );
 });

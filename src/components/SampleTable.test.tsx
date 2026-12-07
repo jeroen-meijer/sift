@@ -235,7 +235,7 @@ describe("SampleTable", () => {
       Number(row.dataset.index),
     );
     /* The window moved well past the first screen... */
-    expect(Math.min(...indices)).toBeGreaterThan(50);
+    expect(Math.min(...indices)).toBeGreaterThan(35);
     /* ...yet every canvas from before is still in use. Only the extra slots
      * (overscan above, which the top of the list does not have) are new. */
     const after = [...container.querySelectorAll("canvas")];

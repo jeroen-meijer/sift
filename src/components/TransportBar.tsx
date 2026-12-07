@@ -1,4 +1,4 @@
-import { PauseIcon, PlayIcon, RepeatIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon, RepeatIcon, SpeakerHighIcon } from "@phosphor-icons/react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { keys } from "../lib/bindings";
@@ -16,6 +16,9 @@ interface Props {
   /** Playhead is on this sample (playing or paused mid-file). */
   playheadActive: boolean;
   onPlayPause: () => void;
+  autoPreview: boolean;
+  onAutoPreviewChange: () => void;
+  onRestart: () => void;
   snap: SnapMode;
   onSnapChange: (snap: SnapMode) => void;
   loopPreview: boolean;
@@ -49,6 +52,9 @@ export function TransportBar({
   canPlay,
   playheadActive,
   onPlayPause,
+  autoPreview,
+  onAutoPreviewChange,
+  onRestart,
   snap,
   onSnapChange,
   loopPreview,
@@ -83,36 +89,32 @@ export function TransportBar({
             <PlayIcon size={11} weight="fill" className="transport-play-icon" />
           )}
         </button>
-        <span className="transport-time mono" aria-live="off">
+        <button type="button" className="transport-play" disabled={!canPlay}
+          title={`${t("transport.hint.playStart")} (${keys.play.hint})`}
+          aria-label={t("transport.hint.playStart")} onClick={onRestart}>
+          <ArrowCounterClockwiseIcon size={16} />
+        </button>
+        <button type="button" className={`transport-toggle${loopPreview ? " on" : ""}`}
+          aria-label={t("transport.loopPreview")} title={t("transport.loopPreview")} aria-pressed={loopPreview}
+          onClick={() => { onLoopChange(!loopPreview); }}>
+          <RepeatIcon size={16} />
+        </button>
+        <span className="transport-time" aria-live="off">
           <TransportPosition durationSecs={durationSecs} active={playheadActive} />
           <span className="transport-time-sep"> / </span>
           <span>{formatTransportTime(durationSecs)}</span>
         </span>
       </div>
-
-      <div className="transport-rule" aria-hidden />
-
-      <div className="transport-group">
-        <span className="transport-label">{t("transport.snap")}</span>
-        <PillSelect label={t("transport.snap")} value={snap} options={snapOptions} onChange={onSnapChange} />
+      <div className="transport-group transport-options">
+        <button type="button" className={`transport-toggle${autoPreview ? " on" : ""}`}
+          aria-pressed={autoPreview} onClick={onAutoPreviewChange}>{t("transport.autoPreview")}</button>
+        <div className="transport-snap">
+          <span className="transport-label">{t("transport.snap")}</span>
+          <PillSelect label={t("transport.snap")} value={snap} options={snapOptions} onChange={onSnapChange} />
+        </div>
       </div>
-
-      <button
-        type="button"
-        className={`transport-toggle${loopPreview ? " on" : ""}`}
-        aria-pressed={loopPreview}
-        onClick={() => {
-          onLoopChange(!loopPreview);
-        }}
-      >
-        <RepeatIcon size={12} weight={loopPreview ? "fill" : "regular"} />
-        {t("transport.loopPreview")}
-      </button>
-
-      <div className="transport-rule" aria-hidden />
-
-      <div className="transport-group">
-        <span className="transport-label">{t("transport.previewGain")}</span>
+      <div className="transport-group transport-volume">
+        <SpeakerHighIcon size={16} aria-hidden />
         <Slider
           label={t("transport.previewGain")}
           value={gainDb}
@@ -121,23 +123,9 @@ export function TransportBar({
           step={0.5}
           onChange={onGainChange}
         />
-        <span className="transport-gain mono">{formatDb(gainDb)}</span>
+        <span className="transport-gain">{formatDb(gainDb)}</span>
       </div>
 
-      <div className="transport-hints">
-        <span>
-          <em>{keys.play.hint}</em> {t("transport.hint.playStart")}
-        </span>
-        <span>
-          <em>{keys.pause.hint}</em> {t("transport.hint.pause")}
-        </span>
-        <span>
-          <em>{keys.freeTime.hint}drag</em> {t("transport.hint.freeTime")}
-        </span>
-        <span>
-          <em>{keys.zeroCrossing.hint}</em> {t("transport.hint.zeroCross")}
-        </span>
-      </div>
     </div>
   );
 }

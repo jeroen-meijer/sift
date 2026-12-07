@@ -1,14 +1,16 @@
 import {
   CaretRightIcon,
-  HardDrivesIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  GearIcon,
+  ListBulletsIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
+  TagIcon,
   StarIcon,
 } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatCount } from '../lib/format';
 import {
   ancestorPathsToExpand,
   findFolderIndex,
@@ -16,19 +18,18 @@ import {
   normFolderPath,
   type FolderSelection,
 } from '../lib/folderPaths';
-import { flattenTags, type FolderNode, type TagNode } from '../lib/ipc';
+import type { FolderNode } from '../lib/ipc';
 import { useRenderTiming } from '../lib/profile';
-import { tagPalette } from '../lib/tagColors';
+import { StatusBar } from './StatusBar';
 import { FolderMenu, type FolderAction } from './FolderMenu';
 
 interface Props {
   folders: FolderNode[];
-  tags: TagNode[];
+  fileCount: number;
   /** Folder chip selection. `reveal` re-runs expand/scroll for the same path. */
   folderSelection: FolderSelection | null;
-  selectedTagPath: string | null;
-  onSelectFolder: (path: string) => void;
-  onSelectTag: (path: string | null) => void;
+  onSelectFolder: (path: string | null) => void;
+  onSettings: () => void;
   onAddRoot: () => void;
   onRemoveRoot: (node: FolderNode) => void;
   onManageTags: () => void;
@@ -37,7 +38,7 @@ interface Props {
 }
 
 /** Matches `.tree-row { height: 23px }` in library.css (roots included). */
-const FOLDER_ROW_HEIGHT = 23;
+const FOLDER_ROW_HEIGHT = 32;
 /** Short ease-out open/close; skip when too many rows change at once. */
 const TREE_ANIM_MS = 200;
 const TREE_ANIM_MAX_ROWS = 64;
@@ -94,11 +95,10 @@ interface TreeAnim {
 
 export const FolderSidebar = memo(function FolderSidebar({
   folders,
-  tags,
+  fileCount,
   folderSelection,
-  selectedTagPath,
   onSelectFolder,
-  onSelectTag,
+  onSettings,
   onAddRoot,
   onRemoveRoot,
   onManageTags,
@@ -109,7 +109,6 @@ export const FolderSidebar = memo(function FolderSidebar({
   const { t: tc } = useTranslation('common');
   /** Expanded folder paths. Empty = only roots after seed; expand is one level. */
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [tagsOpen, setTagsOpen] = useState(true);
   const [menu, setMenu] = useState<{ x: number; y: number; node: FolderNode } | null>(null);
   /** 0→1 while rows slide open/closed; 1 when idle. */
   const [animT, setAnimT] = useState(1);
@@ -244,7 +243,6 @@ export const FolderSidebar = memo(function FolderSidebar({
     return { height: FOLDER_ROW_HEIGHT, opacity: 1 };
   };
 
-  const flatTags = useMemo(() => flattenTags(tags), [tags]);
 
   /* 2.8k folders on a large Dropbox library: only mount what is on screen. */
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -370,9 +368,14 @@ export const FolderSidebar = memo(function FolderSidebar({
 
   return (
     <aside className='sidebar'>
+      <div className='sidebar-home'>
+        <button type='button' className="sidebar-action" aria-pressed={folderSelection == null} onClick={() => { onSelectFolder(null); }}>
+          <ListBulletsIcon size={16} />{t('sidebar.allSamples')}
+        </button>
+      </div>
       <div className='sidebar-folders'>
         <div className='sidebar-header'>
-          <span className='kicker'>{t('sidebar.folders')}</span>
+          <span>{t('sidebar.folders')}</span>
           <button
             type='button'
             className='btn-icon btn-icon-sm'
@@ -449,16 +452,11 @@ export const FolderSidebar = memo(function FolderSidebar({
                         onFolderActivate(node, e.altKey);
                       }}
                     >
-                      {node.is_root ? (
-                        <HardDrivesIcon size={13} weight='fill' className='tree-icon root-icon' />
-                      ) : null}
+                      {isExpanded ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
                       <span className='tree-name'>{node.name}</span>
                       {node.favorite ? (
                         <StarIcon size={9} weight='fill' className='tree-fav' />
                       ) : null}
-                      {node.is_root ? null : (
-                        <span className='tree-count'>{formatCount(node.sample_count)}</span>
-                      )}
                     </button>
                   </div>
                 );
@@ -468,62 +466,14 @@ export const FolderSidebar = memo(function FolderSidebar({
         </div>
       </div>
 
-      <div className='sidebar-tags'>
-        <div className='sidebar-header'>
-          <button
-            type='button'
-            className='sidebar-tags-toggle kicker'
-            aria-expanded={tagsOpen}
-            onClick={() => {
-              setTagsOpen((open) => !open);
-            }}
-          >
-            <CaretRightIcon
-              size={9}
-              weight='bold'
-              className={`tree-caret-icon${tagsOpen ? ' open' : ''}`}
-            />
-            {tc('chrome.tags')}
-          </button>
-          <button
-            type='button'
-            className='btn-icon btn-icon-sm'
-            title={t('sidebar.manageTags')}
-            aria-label={t('sidebar.manageTags')}
-            onClick={onManageTags}
-          >
-            <SlidersHorizontalIcon size={12} />
-          </button>
-        </div>
-        <div className={`sidebar-tags-body${tagsOpen ? ' open' : ''}`}>
-          <div className='sidebar-tags-body-inner'>
-            <div className='sidebar-scroll sidebar-tags-scroll'>
-              {flatTags.map(({ node, depth }) => {
-                const selected = selectedTagPath === node.path;
-                return (
-                  <button
-                    key={node.id}
-                    type='button'
-                    className={`tree-row tag${selected ? ' selected' : ''}`}
-                    aria-pressed={selected}
-                    tabIndex={tagsOpen ? 0 : -1}
-                    onClick={() => {
-                      onSelectTag(selected ? null : node.path);
-                    }}
-                  >
-                    <span className='tree-pad' style={{ width: 8 + depth * 12 }} />
-                    <span
-                      className='tree-dot'
-                      style={{ background: tagPalette(node.path, node.color).dot }}
-                    />
-                    <span className='tree-name'>{node.path}</span>
-                    <span className='tree-count'>{formatCount(node.sample_count)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+      <StatusBar fileCount={fileCount} />
+      <div className='sidebar-footer'>
+        <button type='button' className='sidebar-action' onClick={onManageTags}>
+          <TagIcon size={16} />{t('sidebar.manageTags')}
+        </button>
+        <button type='button' className='sidebar-action' onClick={onSettings}>
+          <GearIcon size={16} />{tc('chrome.settings')}
+        </button>
       </div>
       {menu ? (
         <FolderMenu

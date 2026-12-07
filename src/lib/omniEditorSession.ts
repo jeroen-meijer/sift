@@ -16,19 +16,19 @@ export interface OmniEditorSession {
 
 export function pendingChipFromSession(session: OmniEditorSession | null): ChipKind | null {
   if (session?.mode !== "create") return null;
-  if (session.kind === "type") return null;
   return session.kind;
 }
 
 /** Session mode for a typed chip trigger (`b:`, `k:`, `#`, …). */
 export function triggerEditorMode(
-  kind: Exclude<OmniTriggerKind, "type">,
+  kind: OmniTriggerKind,
   value: OmniState,
 ): "create" | "edit" | "retrigger" {
   const exists =
     (kind === "bpm" && omniHasBpm(value)) ||
     (kind === "key" && value.key != null) ||
-    (kind === "tag" && omniHasTags(value));
+    (kind === "tag" && omniHasTags(value)) ||
+    (kind === "type" && value.sampleType !== "all");
   if (!exists) return "create";
   if (kind === "bpm") return "retrigger";
   return "edit";

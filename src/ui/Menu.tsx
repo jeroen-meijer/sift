@@ -29,6 +29,7 @@ export interface MenuItem {
   hint?: string;
   disabled?: boolean;
   danger?: boolean;
+  checked?: boolean;
 }
 
 export interface MenuSubmenu {
@@ -330,7 +331,7 @@ function RootMenu({
   const pick = useCallback(
     (id: string) => {
       onSelect(id);
-      onClose();
+      if (!entries.some((entry) => entry.kind === "item" && entry.id === id && entry.checked != null)) onClose();
     },
     [onClose, onSelect],
   );
@@ -542,7 +543,8 @@ function RootMenu({
           <button
             key={entry.id}
             type="button"
-            role="menuitem"
+            role={entry.checked == null ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={entry.checked}
             className={`menu-item${entry.danger ? " danger" : ""}`}
             disabled={entry.disabled}
             data-highlighted={highlightedEntryIndex === index ? "" : undefined}

@@ -24,7 +24,7 @@ describe("pendingChipFromSession", () => {
         mode: "create",
         snapshot: EMPTY_OMNI,
       }),
-    ).toBeNull();
+    ).toBe("type");
   });
 });
 

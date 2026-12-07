@@ -25,11 +25,12 @@ import { bootMark, isProfileOn, profileEvent, profileMark, useRenderTiming } fro
 import { useStableCallback } from "../lib/useStableCallback";
 import { DetailPane } from "./DetailPane";
 import { FolderSidebar } from "./FolderSidebar";
-import { EMPTY_OMNI, omniHasQuery, toggleTagInclude, type OmniState, type OptionalColumn } from "../lib/omni";
+import { EMPTY_OMNI, omniHasQuery, type OmniState, type OptionalColumn } from "../lib/omni";
 import { storedKeyToOmni } from "../lib/omniKey";
 import { omniToSampleQuery } from "../lib/omniToQuery";
 import { useFacetCache } from "../lib/useFacetCache";
 import { OmniSearch } from "./OmniSearch";
+import { SampleInspector } from "./SampleInspector";
 import { SampleMenu, type SampleAction } from "./SampleMenu";
 import { type FolderAction } from "./FolderMenu";
 import { SampleTable, type SampleTableScrollApi } from "./SampleTable";
@@ -71,6 +72,8 @@ interface Props {
   onRefreshLibrary: () => void;
   onAddRoot: () => void;
   onManageTags: () => void;
+  onSettings: () => void;
+  inspectorOpen: boolean;
   onAnalysisStart: () => void;
 }
 
@@ -84,6 +87,8 @@ export function LibraryView({
   onRefreshLibrary,
   onAddRoot,
   onManageTags,
+  onSettings,
+  inspectorOpen,
   onAnalysisStart,
 }: Props) {
   const { t } = useTranslation("library");
@@ -924,16 +929,8 @@ export function LibraryView({
 
   /* Changing folder or tag clears the multi-selection but keeps the detail
    * pane on the sample you picked (it may keep playing). */
-  const onSelectFolder = useStableCallback((path: string) => {
+  const onSelectFolder = useStableCallback((path: string | null) => {
     setOmni((prev) => ({ ...prev, folder: path }));
-    setSelectedIds(new Set());
-  });
-  const onSelectTag = useStableCallback((path: string | null) => {
-    if (path == null) {
-      setOmni((prev) => ({ ...prev, tagsInclude: [], tagsExclude: [] }));
-    } else {
-      setOmni((prev) => toggleTagInclude(prev, path));
-    }
     setSelectedIds(new Set());
   });
   const onEditorKindChange = useStableCallback(
@@ -993,19 +990,6 @@ export function LibraryView({
       return next;
     });
   });
-  const columnLabels = useMemo(
-    () => ({
-      source: t("table.column.source"),
-      type: t("table.column.type"),
-      bpm: t("table.column.bpm"),
-      key: t("table.column.key"),
-      wave: t("table.column.waveform"),
-      tags: t("table.column.tags"),
-      date_added: t("table.column.dateAdded"),
-      date_created: t("table.column.dateCreated"),
-    }),
-    [t],
-  );
   const columnWidths = useMemo(
     () => mergeColumnWidths(settings.column_widths),
     [settings.column_widths],
@@ -1176,15 +1160,10 @@ export function LibraryView({
       <div className="library-layout">
         <FolderSidebar
           folders={folders}
-          tags={tags}
+          fileCount={stats.samples}
           folderSelection={folderSelection}
-          selectedTagPath={
-            omni.tagsInclude.length === 1 && omni.tagsExclude.length === 0
-              ? (omni.tagsInclude[0] ?? null)
-              : omni.tagsInclude[0] ?? null
-          }
           onSelectFolder={onSelectFolder}
-          onSelectTag={onSelectTag}
+          onSettings={onSettings}
           onAddRoot={onAddRoot}
           onRemoveRoot={onRemoveRoot}
           onManageTags={onManageTags}
@@ -1203,14 +1182,15 @@ export function LibraryView({
             onToggleRelativeKey={onToggleRelativeKey}
             favoritesOnly={favoritesOnly}
             onToggleFavoritesOnly={onToggleFavoritesOnly}
-            hiddenColumns={hiddenColumns}
-            onToggleColumn={onToggleColumn}
-            columnLabels={columnLabels}
             facetBpms={facetBpms}
             facetRootCounts={facetRootCounts}
             facetTagCounts={facetTagCounts}
             onEditorKindChange={onEditorKindChange}
             inputRef={omniInputRef}
+            results={<div className="results-toolbar">
+            <span>{t(filtered ? "results.matches" : "results.samples", { count: samples.length })}</span>
+            <StatusBar fileCount={stats.samples} compact />
+          </div>}
           />
 
           <SampleTable
@@ -1221,6 +1201,7 @@ export function LibraryView({
             playingId={playingId}
             coloredWaveforms={settings.colored_waveforms}
             hiddenColumns={hiddenColumns}
+            onToggleColumn={onToggleColumn}
             columnWidths={columnWidths}
             columnOrder={columnOrder}
             sortColumn={settings.sort_column}
@@ -1248,8 +1229,11 @@ export function LibraryView({
           <DetailPane
             sample={focused}
             peaks={peaks}
-            allTags={tags}
-            roots={rootsForPath}
+            onRestart={() => {
+              if (focused?.availability === "local") play(focused.id, 0, loopRegion(focused, selection));
+            }}
+            autoPreview={settings.play_on_select}
+            onAutoPreviewChange={() => { onSettingChange('play_on_select', !settings.play_on_select); }}
             snap={settings.snap}
             waveformMode={settings.waveform_view}
             coloredWaveforms={settings.colored_waveforms}
@@ -1259,8 +1243,6 @@ export function LibraryView({
             loopPreview={settings.loop_preview}
             gainDb={settings.preview_gain_db}
             onToggleFavorite={onDetailToggleFavorite}
-            onAddTag={onDetailAddTag}
-            onRemoveTag={onDetailRemoveTag}
             onSeek={onDetailSeek}
             snapPointer={onDetailSnapPointer}
             onSelect={onDetailSelect}
@@ -1279,14 +1261,19 @@ export function LibraryView({
             }}
           />
         </main>
+        {inspectorOpen && focused ? (
+          <SampleInspector
+            key={focused.id}
+            sample={focused}
+            allTags={tags}
+            roots={rootsForPath}
+            onToggleFavorite={onDetailToggleFavorite}
+            onAddTag={onDetailAddTag}
+            onRemoveTag={onDetailRemoveTag}
+            onEdit={(openPanel, x, y) => { setMenu({ sample: focused, openPanel, x, y }); }}
+          />
+        ) : null}
       </div>
-
-      <StatusBar
-        rootCount={stats.roots}
-        fileCount={stats.samples}
-        shownCount={samples.length}
-        filtered={filtered}
-      />
 
       {menu ? (
         <SampleMenu

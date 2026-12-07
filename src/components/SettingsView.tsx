@@ -10,7 +10,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { getVersion } from "@tauri-apps/api/app";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { keys, SHORTCUT_ROWS, matchesBinding } from "../lib/bindings";
 import { formatBytes, formatCount } from "../lib/format";
@@ -24,12 +24,8 @@ import {
   type SpliceCatalogStatus,
   type WaveformView as WaveformMode,
 } from "../lib/ipc";
-import {
-  checkForAppUpdate,
-  installAvailableUpdate,
-  type AvailableUpdate,
-  type UpdateStatus,
-} from "../lib/updates";
+import type { AppUpdate } from "../lib/useAppUpdate";
+import { UpdateActions, UpdateReleaseNotes } from "./dialogs/UpdateAvailableDialog";
 import {
   THEMES,
   DEFAULT_THEME,
@@ -45,14 +41,7 @@ import { ThemeWavePreview } from "./ThemeWavePreview";
 
 type SectionId = "appearance" | "playback" | "library" | "analysis" | "shortcuts" | "about";
 
-const SECTIONS: SectionId[] = [
-  "appearance",
-  "playback",
-  "library",
-  "analysis",
-  "shortcuts",
-  "about",
-];
+
 
 function Row({
   title,
@@ -78,6 +67,7 @@ interface Props {
   settings: AppSettings;
   onChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   outputDevices: OutputDevice[];
+  updater: AppUpdate;
   stats: DbStats;
   onClose: () => void;
   onClearCache: () => void;
@@ -89,6 +79,7 @@ export function SettingsView({
   settings,
   onChange,
   outputDevices,
+  updater,
   stats,
   onClose,
   onClearCache,
@@ -104,13 +95,6 @@ export function SettingsView({
   const [confirmReanalyze, setConfirmReanalyze] = useState(false);
   const [refreshingMeta, setRefreshingMeta] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
-  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  /** Ignore scroll-spy briefly after a nav click so short last sections stay selected. */
-  const pinned = useRef(false);
-  const pinTimer = useRef(0);
   const currentTheme = normalizeThemeId(settings.theme);
 
   const loadSpliceStatus = useCallback(() => {
@@ -142,41 +126,6 @@ export function SettingsView({
       });
   }, []);
 
-  const runUpdateCheck = useCallback(() => {
-    setUpdateStatus("checking");
-    setUpdateError(null);
-    setAvailableUpdate(null);
-    void checkForAppUpdate().then((outcome) => {
-      switch (outcome.kind) {
-        case "skipped":
-          setUpdateStatus("idle");
-          setUpdateError(t("about.updates.skippedDev"));
-          break;
-        case "upToDate":
-          setUpdateStatus("upToDate");
-          break;
-        case "available":
-          setAvailableUpdate(outcome.available);
-          setUpdateStatus("available");
-          break;
-        case "error":
-          setUpdateStatus("error");
-          setUpdateError(outcome.message);
-          break;
-      }
-    });
-  }, [t]);
-
-  const runUpdateInstall = useCallback(() => {
-    if (availableUpdate == null) return;
-    setUpdateStatus("downloading");
-    setUpdateError(null);
-    void installAvailableUpdate(availableUpdate).catch((err: unknown) => {
-      setUpdateStatus("error");
-      setUpdateError(err instanceof Error ? err.message : String(err));
-    });
-  }, [availableUpdate]);
-
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {
@@ -198,51 +147,6 @@ export function SettingsView({
    * is shorter than the pane, so Analysis would otherwise stay selected while
    * Shortcuts is on screen.
    */
-  useEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-
-    const sync = () => {
-      if (pinned.current) return;
-      const sections = SECTIONS.map((id) => ({
-        id,
-        el: body.querySelector<HTMLElement>(`#settings-${id}`),
-      })).filter((s): s is { id: SectionId; el: HTMLElement } => s.el != null);
-
-      const maxScroll = body.scrollHeight - body.clientHeight;
-      if (maxScroll > 0 && body.scrollTop >= maxScroll - 8) {
-        const last = sections[sections.length - 1];
-        if (last) setActive(last.id);
-        return;
-      }
-
-      const marker = body.scrollTop + 48;
-      let current: SectionId = sections[0]?.id ?? "appearance";
-      for (const section of sections) {
-        if (section.el.offsetTop <= marker) current = section.id;
-        else break;
-      }
-      setActive(current);
-    };
-
-    sync();
-    body.addEventListener("scroll", sync, { passive: true });
-    return () => {
-      body.removeEventListener("scroll", sync);
-      window.clearTimeout(pinTimer.current);
-    };
-  }, []);
-
-  const scrollTo = (section: SectionId) => {
-    setActive(section);
-    pinned.current = true;
-    window.clearTimeout(pinTimer.current);
-    pinTimer.current = window.setTimeout(() => {
-      pinned.current = false;
-    }, 500);
-    bodyRef.current?.querySelector(`#settings-${section}`)?.scrollIntoView({ block: "start" });
-  };
-
   const nav: { id: SectionId; label: string; icon: ReactNode }[] = [
     { id: "appearance", label: t("nav.appearance"), icon: <PaintBucketIcon size={15} /> },
     { id: "playback", label: t("nav.playback"), icon: <PlayCircleIcon size={15} weight="fill" /> },
@@ -260,22 +164,21 @@ export function SettingsView({
   };
 
   return (
-    <Dialog width={960} onClose={onClose} label={t("title")} bare className="settings-dialog">
+    <Dialog width={790} onClose={onClose} label={t("title")} bare className="settings-dialog">
       <div className="settings-modal">
-        <nav className="settings-nav">
-          <div className="settings-nav-head">
-            <div className="settings-nav-title">{t("title")}</div>
-            <DialogDismissButton className="btn-icon" aria-label={tc("action.close")}>
-              <XIcon size={14} />
-            </DialogDismissButton>
-          </div>
+        <header className="settings-heading">
+          <h1>{t("title")}</h1>
+          <DialogDismissButton className="btn-icon" aria-label={tc("action.close")}><XIcon size={17} /></DialogDismissButton>
+        </header>
+        <nav className="settings-nav" aria-label={t("nav.label")}>
           {nav.map((item) => (
             <button
               key={item.id}
               type="button"
+              aria-current={active === item.id ? "page" : undefined}
               className={`settings-nav-item${active === item.id ? " on" : ""}`}
               onClick={() => {
-                scrollTo(item.id);
+                setActive(item.id);
               }}
             >
               {item.icon}
@@ -285,13 +188,11 @@ export function SettingsView({
         </nav>
 
         <div className="full-view-main">
-          <div className="settings-body" ref={bodyRef}>
+          <div className="settings-body" key={active}>
             <div className="settings-sections">
+              {active === "appearance" ? (
               <section id="settings-appearance">
-                <div className="settings-themes-head">
-                  <div className="kicker settings-section-label">{t("appearance.themes.label")}</div>
-                  <span className="settings-themes-count">{t("appearance.themes.hint")}</span>
-                </div>
+                <h2>{t("nav.appearance")}</h2>
                 <div className="theme-grid" role="listbox" aria-label={t("appearance.themes.label")}>
                   {THEMES.map((id) => {
                     const selected = currentTheme === id;
@@ -320,9 +221,12 @@ export function SettingsView({
                   })}
                 </div>
               </section>
+              ) : null}
 
-              <section id="settings-playback" className="rule">
-                <div className="kicker settings-section-label">{t("nav.playback")}</div>
+              {active === "playback" ? (
+              <section id="settings-playback">
+                <h2>{t("nav.playback")}</h2>
+
                 <Row title={t("playback.playOnSelect.label")} hint={t("playback.playOnSelect.hint")}>
                   <Switch
                     label={t("playback.playOnSelect.label")}
@@ -380,9 +284,12 @@ export function SettingsView({
                   />
                 </Row>
               </section>
+              ) : null}
 
-              <section id="settings-library" className="rule">
-                <div className="kicker settings-section-label">{t("nav.library")}</div>
+              {active === "library" ? (
+              <section id="settings-library">
+                <h2>{t("nav.library")}</h2>
+
                 <Row title={t("library.newFiles.label")} hint={t("library.newFiles.hint")}>
                   <Segmented<NewFileMode>
                     label={t("library.newFiles.label")}
@@ -464,9 +371,12 @@ export function SettingsView({
                   </button>
                 </Row>
               </section>
+              ) : null}
 
-              <section id="settings-analysis" className="rule">
-                <div className="kicker settings-section-label">{t("nav.analysis")}</div>
+              {active === "analysis" ? (
+              <section id="settings-analysis">
+                <h2>{t("nav.analysis")}</h2>
+
                 <div className="settings-stack">
                   <div className="settings-row-title">{t("analysis.bpmRange.label")}</div>
                   <div className="settings-row-hint">{t("analysis.bpmRange.hint")}</div>
@@ -550,9 +460,12 @@ export function SettingsView({
                   </div>
                 </Row>
               </section>
+              ) : null}
 
-              <section id="settings-shortcuts" className="rule">
-                <div className="kicker settings-section-label">{t("nav.shortcuts")}</div>
+              {active === "shortcuts" ? (
+              <section id="settings-shortcuts">
+                <h2>{t("nav.shortcuts")}</h2>
+
                 <Row title={t("shortcuts.holdHover.label")} hint={t("shortcuts.holdHover.hint")}>
                   <div className="settings-button-pair">
                     <span
@@ -616,53 +529,21 @@ export function SettingsView({
                   </div>
                 </div>
               </section>
+              ) : null}
 
-              <section id="settings-about" className="rule">
-                <div className="kicker settings-section-label">{t("nav.about")}</div>
+              {active === "about" ? (
+              <section id="settings-about">
+                <h2>{t("nav.about")}</h2>
+
                 <Row title={t("about.version.label")} hint={t("about.version.hint")}>
                   <span className="mono settings-about-version">
                     {appVersion ?? "…"}
                   </span>
                 </Row>
-                <Row
-                  title={t("about.updates.check")}
-                  {...(updateStatus === "upToDate"
-                    ? { hint: t("about.updates.upToDate") }
-                    : updateStatus === "available" && availableUpdate != null
-                      ? {
-                          hint: t("about.updates.availableStatus", {
-                            version: availableUpdate.version,
-                          }),
-                        }
-                      : updateStatus === "downloading"
-                        ? { hint: t("about.updates.downloading") }
-                        : updateStatus === "error"
-                          ? { hint: updateError ?? t("about.updates.error") }
-                          : updateError != null && updateStatus === "idle"
-                            ? { hint: updateError }
-                            : {})}
-                >
-                  {updateStatus === "available" && availableUpdate != null ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={false}
-                      onClick={runUpdateInstall}
-                    >
-                      {t("about.updates.dialog.install")}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={updateStatus === "checking" || updateStatus === "downloading"}
-                      onClick={runUpdateCheck}
-                    >
-                      {updateStatus === "checking" ? t("about.updates.checking") : t("about.updates.check")}
-                    </button>
-                  )}
-                </Row>
+                <UpdateActions updater={updater} />
+                {"release" in updater.state ? <UpdateReleaseNotes release={updater.state.release} /> : null}
               </section>
+              ) : null}
             </div>
           </div>
         </div>

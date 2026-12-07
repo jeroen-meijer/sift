@@ -3,19 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import "../i18n";
-import { EMPTY_OMNI, type OmniState, type OptionalColumn } from "../lib/omni";
+import { EMPTY_OMNI, type OmniState } from "../lib/omni";
 import { OmniSearch } from "./OmniSearch";
-
-const columnLabels: Record<OptionalColumn, string> = {
-  source: "Source",
-  type: "Type",
-  bpm: "BPM",
-  key: "Key",
-  wave: "Waveform",
-  tags: "Tags",
-  date_added: "Added",
-  date_created: "Created",
-};
 
 function Harness({ initial = EMPTY_OMNI }: { initial?: OmniState }) {
   const [value, setValue] = useState(initial);
@@ -31,9 +20,6 @@ function Harness({ initial = EMPTY_OMNI }: { initial?: OmniState }) {
       onToggleRelativeKey={vi.fn()}
       favoritesOnly={false}
       onToggleFavoritesOnly={vi.fn()}
-      hiddenColumns={new Set()}
-      onToggleColumn={vi.fn()}
-      columnLabels={columnLabels}
       facetBpms={[]}
       facetRootCounts={[]}
       facetTagCounts={new Map()}
@@ -49,7 +35,7 @@ function omniInput(container: HTMLElement): HTMLInputElement {
 }
 
 function chipKinds(container: HTMLElement): string[] {
-  return [...container.querySelectorAll(".omni-chip .omni-chip-pre")].map(
+  return [...container.querySelectorAll(".omni-field .omni-chip .omni-chip-pre")].map(
     (el) => el.textContent?.trim().toLowerCase() ?? "",
   );
 }
@@ -84,8 +70,8 @@ describe("OmniSearch paste", () => {
     expect(container.querySelectorAll(".omni-chip").length).toBeGreaterThanOrEqual(2);
     expect(container.textContent?.toLowerCase()).toMatch(/bpm/);
     expect(container.textContent?.toLowerCase()).toMatch(/key|a\s*min/);
-    const loop = screen.getByRole("button", { name: /loop/i });
-    expect(loop.className).toContain("on");
+    expect(chipKinds(container)).toContain("type");
+    expect(screen.getByText("Loops")).toBeInTheDocument();
   });
 });
 

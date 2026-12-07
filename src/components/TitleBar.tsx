@@ -1,19 +1,32 @@
 import {
+  ArrowsInIcon,
+  ArrowsOutIcon,
   CopySimpleIcon,
+  DotsThreeIcon,
+  FolderPlusIcon,
+  SidebarSimpleIcon,
+  WaveformIcon,
   GearIcon,
   MinusIcon,
   SquareIcon,
   TagIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useState } from "react";
+import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from "@tauri-apps/api/window";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isWindowsPlatform } from "../lib/bindings";
+import { parseInvokeError } from "../lib/appError";
+import { showAppError } from "../lib/errorToastStore";
+import { Menu } from "../ui/Menu";
 
 interface Props {
   onSettings: () => void;
   onTags: () => void;
+  onAddFolder: () => void;
+  inLibrary: boolean;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
 }
 
 function beginDrag(e: React.MouseEvent) {
@@ -100,44 +113,112 @@ function WindowCaptionButtons() {
   );
 }
 
-export function TitleBar({ onSettings, onTags }: Props) {
-  const { t } = useTranslation("common");
-  const windowsChrome = isWindowsPlatform();
+interface WindowSize {
+  width: number;
+  height: number;
+  maximized: boolean;
+}
 
+export function TitleBar({ onSettings, onTags, onAddFolder, inLibrary, inspectorOpen, onToggleInspector }: Props) {
+  const { t } = useTranslation("common");
+  const { t: tl } = useTranslation("library");
+  const windowsChrome = isWindowsPlatform();
+  const [fullSize, setFullSize] = useState<WindowSize | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const [actions, setActions] = useState<{ x: number; y: number } | null>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
+
+  const switchSize = async () => {
+    if (resizing) return;
+    setResizing(true);
+    const win = getCurrentWindow();
+    let before: WindowSize | null = null;
+    try {
+      const [monitor, scale, maximized, position] = await Promise.all([
+        currentMonitor(), win.scaleFactor(), win.isMaximized(), win.outerPosition(),
+      ]);
+      if (maximized) await win.unmaximize();
+      const inner = (await win.innerSize()).toLogical(scale);
+      before = { width: inner.width, height: inner.height, maximized };
+      const target = fullSize ?? { width: 480, height: 680, maximized: false };
+      const bounds = monitor?.workArea;
+      const available = bounds?.size.toLogical(scale);
+      const width = Math.min(target.width, available?.width ?? target.width);
+      const height = Math.min(target.height, available?.height ?? target.height);
+      await win.setSize(new LogicalSize(width, height));
+      if (bounds) {
+        const outer = await win.outerSize();
+        const { position: origin, size } = bounds;
+        const x = Math.max(origin.x, Math.min(position.x, origin.x + size.width - outer.width));
+        const y = Math.max(origin.y, Math.min(position.y, origin.y + size.height - outer.height));
+        await win.setPosition(new PhysicalPosition(x, y));
+      }
+      if (target.maximized) await win.maximize();
+      setFullSize(fullSize ? null : before);
+    } catch (error) {
+      if (before) {
+        await win.setSize(new LogicalSize(before.width, before.height)).catch(console.error);
+        if (before.maximized) await win.maximize().catch(console.error);
+      }
+      showAppError(parseInvokeError(error));
+    } finally {
+      setResizing(false);
+    }
+  };
+
+  const viewLabel = t(fullSize ? "chrome.fullView" : "chrome.compactView");
+  const inspectorLabel = t(inspectorOpen ? "chrome.hideDetails" : "chrome.showDetails");
   return (
     <header
-      className={windowsChrome ? "titlebar titlebar--windows" : "titlebar"}
+      className={`titlebar${windowsChrome ? " titlebar--windows" : ""}${inLibrary ? " titlebar--library" : ""}`}
       data-tauri-drag-region
       onMouseDown={beginDrag}
     >
-      <div className="titlebar-leading" aria-hidden data-tauri-drag-region>
-        {/* Room for the native macOS traffic lights under the Overlay title bar. */}
-        {!windowsChrome ? <div className="titlebar-spacer" data-tauri-drag-region /> : null}
-      </div>
-      <div className="titlebar-title" data-tauri-drag-region>
-        {t("appName")}
-      </div>
+      {!windowsChrome ? <div className="titlebar-spacer" aria-hidden data-tauri-drag-region /> : null}
+      <div className="titlebar-title" data-tauri-drag-region><WaveformIcon size={16} aria-hidden />{t("appName")}</div>
+      <button type="button" className="titlebar-settings btn btn-ghost" onClick={onSettings}>
+        <GearIcon size={16} />{t("chrome.settings")}
+      </button>
       <div className="titlebar-actions">
-        <button
-          type="button"
-          className="btn-icon"
-          title={t("chrome.settings")}
-          aria-label={t("chrome.settings")}
-          onClick={onSettings}
-        >
-          <GearIcon size={15} />
-        </button>
-        <button
-          type="button"
-          className="btn-icon"
-          title={t("chrome.tagManagement")}
-          aria-label={t("chrome.tagManagement")}
-          onClick={onTags}
-        >
-          <TagIcon size={15} />
-        </button>
+        {inLibrary ? (
+          <>
+            <button type="button" className="titlebar-library-actions btn-icon" ref={actionRef}
+              aria-label={t("chrome.libraryActions")} title={t("chrome.libraryActions")}
+              aria-haspopup="menu" aria-expanded={actions != null}
+              onClick={(event) => {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                setActions(actions ? null : { x: bounds.right - 220, y: bounds.bottom });
+              }}>
+              <DotsThreeIcon size={18} />
+            </button>
+            <button type="button" className={`titlebar-view btn btn-ghost${fullSize ? " on" : ""}`}
+              disabled={resizing} onClick={() => { void switchSize(); }}>
+              {fullSize ? <ArrowsOutIcon size={15} /> : <ArrowsInIcon size={15} />}{viewLabel}
+            </button>
+            <button type="button" className="btn-icon titlebar-inspector" title={inspectorLabel}
+              aria-label={inspectorLabel} aria-pressed={inspectorOpen} onClick={onToggleInspector}>
+              <SidebarSimpleIcon size={18} weight={inspectorOpen ? "fill" : "regular"} />
+            </button>
+          </>
+        ) : null}
         {windowsChrome ? <WindowCaptionButtons /> : null}
       </div>
+      {actions ? (
+        <Menu {...actions} label={t("chrome.libraryActions")}
+          entries={[
+            { kind: "item", id: "add", label: tl("sidebar.addRoot"), icon: <FolderPlusIcon size={15} /> },
+            { kind: "item", id: "tags", label: tl("sidebar.manageTags"), icon: <TagIcon size={15} /> },
+          ]}
+          onClose={() => {
+            setActions(null);
+            actionRef.current?.focus();
+          }}
+          onSelect={(id) => {
+            if (id === "add") onAddFolder();
+            else onTags();
+          }}
+        />
+      ) : null}
     </header>
   );
 }

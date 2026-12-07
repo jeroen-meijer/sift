@@ -132,10 +132,12 @@ export function parseOmniQuery(raw: string, base: OmniState = EMPTY_OMNI): Parse
     const lower = token.toLowerCase();
 
     if (lower === "loop" || lower === "loops") {
+      noteChip("type");
       next = { ...next, sampleType: "loop" };
       continue;
     }
     if (lower === "one-shot" || lower === "oneshot") {
+      noteChip("type");
       next = { ...next, sampleType: "one-shot" };
       continue;
     }
@@ -203,6 +205,7 @@ export function parseOmniQuery(raw: string, base: OmniState = EMPTY_OMNI): Parse
     if (typeTok?.[1]) {
       const sampleType = parseTypeToken(typeTok[1]);
       if (sampleType) {
+        noteChip("type");
         next = { ...next, sampleType };
         continue;
       }
@@ -210,7 +213,6 @@ export function parseOmniQuery(raw: string, base: OmniState = EMPTY_OMNI): Parse
 
     const folderTok = /^folder:(.+)$/i.exec(token);
     if (folderTok?.[1]) {
-      noteChip("folder");
       next = { ...next, folder: folderTok[1] };
       continue;
     }

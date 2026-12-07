@@ -1,12 +1,10 @@
-/** Omni chips in the order the user added them. Type is a toolbar control, not a chip. */
-
 import {
   omniHasBpm,
   omniHasTags,
   type OmniState,
 } from "./omni";
 
-export type ChipKind = "folder" | "tag" | "bpm" | "key";
+export type ChipKind = "tag" | "bpm" | "key" | "type";
 
 /** Chips that should show for this omni state, including a pending create editor. */
 export function chipKindsPresent(
@@ -14,10 +12,10 @@ export function chipKindsPresent(
   pending: ChipKind | null,
 ): Set<ChipKind> {
   const present = new Set<ChipKind>();
-  if (value.folder != null) present.add("folder");
   if (omniHasTags(value) || pending === "tag") present.add("tag");
   if (omniHasBpm(value) || pending === "bpm") present.add("bpm");
   if (value.key != null || pending === "key") present.add("key");
+  if (value.sampleType !== "all" || pending === "type") present.add("type");
   return present;
 }
 

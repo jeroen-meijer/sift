@@ -1,9 +1,8 @@
 import {
-  ColumnsIcon,
-  LightningIcon,
+  CaretDownIcon,
+  FolderIcon,
+  SlidersHorizontalIcon,
   MagnifyingGlassIcon,
-  RepeatIcon,
-  RowsIcon,
   StarIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
@@ -27,15 +26,12 @@ import {
 import type { FolderNode, TagNode } from "../lib/ipc";
 import {
   EMPTY_OMNI,
-  OPTIONAL_COLUMNS,
   folderChipLabel,
   omniHasBpm,
   omniHasQuery,
   omniHasTags,
   type OmniKey,
   type OmniState,
-  type OptionalColumn,
-  type SampleTypeFilter,
 } from "../lib/omni";
 import {
   pendingChipFromSession,
@@ -77,14 +73,12 @@ interface Props {
   onToggleRelativeKey: () => void;
   favoritesOnly: boolean;
   onToggleFavoritesOnly: () => void;
-  hiddenColumns: Set<OptionalColumn>;
-  onToggleColumn: (column: OptionalColumn) => void;
-  columnLabels: Record<OptionalColumn, string>;
   /** Samples for facet counts (other filters on, the open editor's dimension left out). */
   facetBpms: number[];
   facetRootCounts: number[];
   facetTagCounts: Map<string, number>;
   onEditorKindChange: (kind: EditorKind) => void;
+  results?: ReactNode;
   inputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -99,17 +93,20 @@ export const OmniSearch = memo(function OmniSearch({
   onToggleRelativeKey,
   favoritesOnly,
   onToggleFavoritesOnly,
-  hiddenColumns,
-  onToggleColumn,
-  columnLabels,
   facetBpms,
   facetRootCounts,
   facetTagCounts,
   onEditorKindChange,
   inputRef: externalInputRef,
+  results,
 }: Props) {
   const { t } = useTranslation("common");
-  const [columnsOpen, setColumnsOpen] = useState(false);
+  const { t: tl } = useTranslation("library");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLButtonElement>(null);
+  const editorFromFilters = useRef(false);
   const [session, setSession] = useState<OmniEditorSession | null>(null);
   const [selectedChip, setSelectedChip] = useState<ChipKind | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -125,7 +122,7 @@ export const OmniSearch = memo(function OmniSearch({
 
   const editor = session?.kind ?? null;
   const pendingChip = pendingChipFromSession(session);
-  const hasQuery = omniHasQuery(value);
+  const hasQuery = omniHasQuery({ ...value, folder: null });
   const roots = folders.filter((node) => node.is_root);
 
   const applyOmni = useCallback(
@@ -182,14 +179,16 @@ export const OmniSearch = memo(function OmniSearch({
 
   /** Open that chip's editor, or confirm if it is already open. */
   const toggleChipEditor = useCallback(
-    (kind: Exclude<OmniTriggerKind, "type">) => {
+    (kind: OmniTriggerKind) => {
       if (session?.kind === kind) {
         confirmEditor();
         return;
       }
+      editorFromFilters.current = filtersOpen;
+      setFiltersOpen(false);
       openSession(kind, "edit");
     },
-    [confirmEditor, openSession, session?.kind],
+    [confirmEditor, filtersOpen, openSession, session?.kind],
   );
 
   const cancelEditor = useCallback(() => {
@@ -205,15 +204,7 @@ export const OmniSearch = memo(function OmniSearch({
   const fireTrigger = useCallback(
     (kind: OmniTriggerKind, textWithout: string) => {
       const snapshot = cloneOmniState(value);
-      if (kind === "type") {
-        const next =
-          value.sampleType === "all"
-            ? { ...value, text: textWithout, sampleType: "loop" as const }
-            : { ...value, text: textWithout };
-        applyOmni(next, { pending: null });
-        openSession("type", value.sampleType === "all" ? "create" : "edit", snapshot);
-        return;
-      }
+      editorFromFilters.current = false;
       const mode = triggerEditorMode(kind, value);
       const next = { ...value, text: textWithout };
       applyOmni(next, { pending: mode === "create" ? kind : null });
@@ -255,7 +246,7 @@ export const OmniSearch = memo(function OmniSearch({
     if (!session) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
-      if (fieldRef.current?.contains(target)) return;
+      if (toolbarRef.current?.contains(target) && (target as Element | null)?.closest(".omni-editor-anchor, .omni-chip, .omni-field, .filter-trigger")) return;
       confirmEditor();
     };
     const timer = window.setTimeout(() => {
@@ -274,8 +265,8 @@ export const OmniSearch = memo(function OmniSearch({
 
   const removeChip = (kind: ChipKind) => {
     const next =
-      kind === "folder"
-        ? { ...value, folder: null }
+      kind === "type"
+        ? { ...value, sampleType: "all" as const }
         : kind === "tag"
           ? { ...value, tagsInclude: [], tagsExclude: [] }
           : kind === "bpm"
@@ -365,22 +356,12 @@ export const OmniSearch = memo(function OmniSearch({
   }
 
   const renderChip = (kind: ChipKind) => {
-    if (kind === "folder") {
-      if (value.folder == null) return null;
+    if (kind === "type") {
       return (
-        <OmniChip
-          key="folder"
-          prefix={t("omni.chip.folder")}
-          selected={selectedChip === "folder"}
-          onSelect={() => {
-            setSelectedChip("folder");
-          }}
-          removeLabel={t("action.clear")}
-          onRemove={() => {
-            removeChip("folder");
-          }}
-        >
-          {folderChipLabel(value.folder, roots)}
+        <OmniChip key="type" prefix={t("omni.chip.type")} selected={selectedChip === "type" || editor === "type"}
+          pending={value.sampleType === "all"} onSelect={() => { toggleChipEditor("type"); }}
+          removeLabel={t("action.clear")} onRemove={() => { removeChip("type"); }}>
+          {value.sampleType === "all" ? "…" : t(value.sampleType === "loop" ? "omni.type.loops" : "omni.type.oneShots")}
         </OmniChip>
       );
     }
@@ -424,7 +405,7 @@ export const OmniSearch = memo(function OmniSearch({
           }}
         >
           {omniHasBpm(value)
-            ? `${String(value.bpmMin ?? "…")}–${String(value.bpmMax ?? "…")}`
+            ? `${String(value.bpmMax == null && value.bpmMin != null ? value.bpmMin - 2 : value.bpmMin ?? "…")}–${String(value.bpmMax ?? (value.bpmMin == null ? "…" : value.bpmMin + 2))} BPM`
             : "…"}
         </OmniChip>
       );
@@ -457,8 +438,38 @@ export const OmniSearch = memo(function OmniSearch({
     );
   };
 
+  const resolveEditorAnchor = () => {
+    if (editorFromFilters.current) return filtersRef.current;
+    const chip = [...toolbarRef.current?.querySelectorAll<HTMLElement>(".omni-chip.selected") ?? []].find((item) => item.getBoundingClientRect().width > 0);
+    return chip && chip.getBoundingClientRect().width > 0 ? chip : inputRef.current;
+  };
+
   return (
+    <div ref={toolbarRef} className="omni-toolbar">
     <div className="omni-bar">
+      <div className="omni-scope">
+        <button type="button" className="btn btn-secondary scope-button" aria-expanded={scopeOpen}
+          aria-label={t("omni.folderScope")} title={value.folder ?? tl("sidebar.allSamples")}
+          onClick={() => { setScopeOpen((open) => !open); setFiltersOpen(false); }}>
+          <FolderIcon size={15} />
+          <span>{value.folder == null ? tl("sidebar.allSamples") : folderChipLabel(value.folder, roots)}</span>
+          <CaretDownIcon size={13} />
+        </button>
+        {scopeOpen ? (
+          <Popover label={t("omni.folderScope")} align="left" onClose={() => { setScopeOpen(false); }}>
+            <button type="button" aria-pressed={value.folder == null} onClick={() => {
+              applyOmni({ ...value, folder: null }); setScopeOpen(false);
+            }}>{tl("sidebar.allSamples")}</button>
+            {folders.map((folder) => (
+              <button type="button" key={folder.path} title={folder.path} aria-pressed={value.folder === folder.path}
+                style={{ paddingInlineStart: 10 + Math.min(folder.depth, 6) * 12 }}
+                onClick={() => { applyOmni({ ...value, folder: folder.path }); setScopeOpen(false); }}>
+                <FolderIcon size={14} />{folder.name}
+              </button>
+            ))}
+          </Popover>
+        ) : null}
+      </div>
       <div
         ref={fieldRef}
         className="omni-field"
@@ -472,13 +483,14 @@ export const OmniSearch = memo(function OmniSearch({
       >
         <MagnifyingGlassIcon size={14} className="omni-icon" />
         <div className="omni-chips">
-          {chipOrder.map(renderChip)}
+          <div className="omni-chip-strip">{chipOrder.map(renderChip)}</div>
 
           <input
             ref={inputRef}
             className="omni-input"
             value={value.text}
-            placeholder={chipOrder.length > 0 ? "" : t("omni.placeholder")}
+            aria-label={t("omni.placeholder")}
+            placeholder={t("omni.placeholder")}
             {...SEARCH_INPUT_ATTRS}
             onFocus={() => {
               if (!suppressSuggest.current && !session) setSuggestOpen(true);
@@ -582,7 +594,8 @@ export const OmniSearch = memo(function OmniSearch({
                 }
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  if (selectedChip !== "folder") openSession(selectedChip, "edit");
+                  editorFromFilters.current = false;
+                  openSession(selectedChip, "edit");
                   return;
                 }
                 if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
@@ -609,8 +622,9 @@ export const OmniSearch = memo(function OmniSearch({
             className="omni-clear"
             aria-label={t("action.clear")}
             onClick={() => {
-              applyOmni(EMPTY_OMNI, { pending: null });
-              closeSession(EMPTY_OMNI);
+              const next = { ...EMPTY_OMNI, folder: value.folder };
+              applyOmni(next, { pending: null });
+              closeSession(next);
             }}
           >
             <XCircleIcon size={14} />
@@ -618,7 +632,7 @@ export const OmniSearch = memo(function OmniSearch({
         ) : null}
 
         {editor === "bpm" ? (
-          <OmniEditorAnchor>
+          <OmniEditorAnchor getAnchor={resolveEditorAnchor}>
             <BpmEditor
               value={{ min: value.bpmMin, max: value.bpmMax }}
               halfDouble={halfDouble}
@@ -634,7 +648,7 @@ export const OmniSearch = memo(function OmniSearch({
           </OmniEditorAnchor>
         ) : null}
         {editor === "key" ? (
-          <OmniEditorAnchor>
+          <OmniEditorAnchor getAnchor={resolveEditorAnchor}>
             <KeyEditor
               value={value.key}
               relative={relativeKey}
@@ -649,7 +663,7 @@ export const OmniSearch = memo(function OmniSearch({
           </OmniEditorAnchor>
         ) : null}
         {editor === "tag" ? (
-          <OmniEditorAnchor>
+          <OmniEditorAnchor getAnchor={resolveEditorAnchor}>
             <TagEditor
               value={{ include: value.tagsInclude, exclude: value.tagsExclude }}
               tags={tags}
@@ -667,7 +681,7 @@ export const OmniSearch = memo(function OmniSearch({
           </OmniEditorAnchor>
         ) : null}
         {editor === "type" ? (
-          <OmniEditorAnchor align="right">
+          <OmniEditorAnchor getAnchor={resolveEditorAnchor}>
             <TypeEditor
               value={value.sampleType}
               onChange={(sampleType) => {
@@ -691,33 +705,32 @@ export const OmniSearch = memo(function OmniSearch({
         ) : null}
       </div>
 
-      <div className="omni-type-seg" role="group" aria-label={t("omni.type.label")}>
-        {(
-          [
-            { id: "all" as const, label: t("omni.type.all"), Icon: RowsIcon },
-            { id: "loop" as const, label: t("omni.type.loops"), Icon: RepeatIcon },
-            {
-              id: "one-shot" as const,
-              label: t("omni.type.oneShots"),
-              Icon: LightningIcon,
-            },
-          ] as const
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={value.sampleType === id ? "on" : undefined}
-            onClick={() => {
-              applyOmni({ ...value, sampleType: id satisfies SampleTypeFilter });
-            }}
-          >
-            <Icon size={12} />
-            {label}
-          </button>
-        ))}
-      </div>
-
       <div className="omni-actions">
+        <div className="omni-filters">
+          <button type="button" ref={filtersRef} className="btn btn-secondary filter-trigger"
+            aria-expanded={filtersOpen || (editorFromFilters.current && editor != null)}
+            onClick={() => {
+              if (editor) confirmEditor();
+              setFiltersOpen((open) => !open);
+              setScopeOpen(false);
+              setSuggestOpen(false);
+            }}>
+            <SlidersHorizontalIcon size={15} />{t("omni.filters")}
+            {chipOrder.length > 0 ? <strong>{chipOrder.length}</strong> : null}
+          </button>
+          {filtersOpen ? (
+            <Popover label={t("omni.filters")} onClose={() => { setFiltersOpen(false); }}>
+              {chipOrder.map(renderChip)}
+              {(["tag", "bpm", "key", "type"] as const).filter((kind) => !chipOrder.includes(kind)).map((kind) => (
+                <button type="button" key={kind} onClick={() => {
+                  editorFromFilters.current = true;
+                  setFiltersOpen(false);
+                  openSession(kind, triggerEditorMode(kind, value));
+                }}>{t(`omni.chip.${kind}`)}</button>
+              ))}
+            </Popover>
+          ) : null}
+        </div>
         <button
           type="button"
           className={`omni-icon-btn${favoritesOnly ? " on" : ""}`}
@@ -728,48 +741,12 @@ export const OmniSearch = memo(function OmniSearch({
         >
           <StarIcon size={15} weight={favoritesOnly ? "fill" : "regular"} />
         </button>
-        <div className="omni-columns">
-          <button
-            type="button"
-            className={`omni-icon-btn${columnsOpen ? " on" : ""}`}
-            title={t("omni.columns")}
-            aria-label={t("omni.columns")}
-            aria-expanded={columnsOpen}
-            onPointerDown={(e) => {
-              if (columnsOpen) e.stopPropagation();
-            }}
-            onClick={() => {
-              setColumnsOpen((open) => !open);
-            }}
-          >
-            <ColumnsIcon size={15} />
-          </button>
-          {columnsOpen ? (
-            <Popover
-              label={t("omni.columns")}
-              onClose={() => {
-                setColumnsOpen(false);
-              }}
-            >
-              <div className="popover-label">{t("omni.columns")}</div>
-              {OPTIONAL_COLUMNS.map((column) => (
-                <button
-                  key={column}
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={!hiddenColumns.has(column)}
-                  onClick={() => {
-                    onToggleColumn(column);
-                  }}
-                >
-                  <span className="omni-column-mark">{hiddenColumns.has(column) ? "" : "✓"}</span>
-                  {columnLabels[column]}
-                </button>
-              ))}
-            </Popover>
-          ) : null}
-        </div>
       </div>
+    </div>
+    <div className="omni-results">
+      {results}
+      {editor ? <div className="compact-live-filter">{renderChip(editor)}</div> : null}
+    </div>
     </div>
   );
 });

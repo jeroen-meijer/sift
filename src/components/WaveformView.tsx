@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { paintWaveLane, syncCanvasSize } from "../lib/drawWaveform";
-import { formatSpan, formatTime } from "../lib/format";
+import { formatTime } from "../lib/format";
 import type { PeakData, SnapMode, WaveformView as WaveformMode } from "../lib/ipc";
 import { usePlayheadStyle } from "../lib/liveStores";
 import { isProfileOn, profileMark } from "../lib/profile";
@@ -281,16 +281,6 @@ export function WaveformView({
     if (drag.pendingSeek) onSeek(drag.startSecs);
   };
 
-  /* The pill only offers the drag once the clip behind it exists. */
-  const spanLabel = selection
-    ? (() => {
-        const secs = (selection.end - selection.start).toFixed(2);
-        const span = formatSpan(selection.start, selection.end, bpm);
-        if (span) return t(clipReady ? "waveform.clipHint" : "waveform.clipPending", { span, secs });
-        return t(clipReady ? "waveform.clipHintNoBpm" : "waveform.clipPendingNoBpm", { secs });
-      })()
-    : null;
-
   return (
     <div className="wave-stack">
       <div className="wave-time-ruler" aria-hidden>
@@ -387,11 +377,6 @@ export function WaveformView({
             >
               <span />
             </div>
-            {spanLabel ? (
-              <div className="wave-clip-pill" style={{ left: `${pct(selection.start)}%` }}>
-                {spanLabel}
-              </div>
-            ) : null}
           </>
         ) : null}
 

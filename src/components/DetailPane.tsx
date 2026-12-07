@@ -2,18 +2,13 @@ import {
   ArrowCounterClockwiseIcon,
   ArrowsClockwiseIcon,
   PlugChargingIcon,
-  PlusIcon,
+  DotsThreeIcon,
   StarIcon,
-  XIcon,
 } from "@phosphor-icons/react";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { flattenTags, type SampleRow, type SnapMode, type TagNode } from "../lib/ipc";
+import { type SampleRow, type SnapMode } from "../lib/ipc";
 import type { PeakData, WaveformView as WaveformMode } from "../lib/ipc";
-import { folderChipLabel } from "../lib/omni";
-import { SEARCH_INPUT_ATTRS } from "../lib/searchInputAttrs";
-import { tagPalette } from "../lib/tagColors";
-import { CopyableText } from "../ui/CopyableText";
 import { Popover } from "../ui/Popover";
 import { TransportBar } from "./TransportBar";
 import { WaveformView, type Selection } from "./WaveformView";
@@ -22,9 +17,9 @@ import { useRenderTiming } from "../lib/profile";
 interface Props {
   sample: SampleRow | null;
   peaks: PeakData | null;
-  allTags: TagNode[];
-  /** Library roots: used to show `rootName/…` instead of the absolute path. */
-  roots: readonly { path: string; name: string }[];
+  autoPreview: boolean;
+  onAutoPreviewChange: () => void;
+  onRestart: () => void;
   snap: SnapMode;
   waveformMode: WaveformMode;
   coloredWaveforms: boolean;
@@ -37,8 +32,6 @@ interface Props {
   /** A clip file for the current selection has been written and can be dragged. */
   clipReady: boolean;
   onToggleFavorite: () => void;
-  onAddTag: (tagId: number) => void;
-  onRemoveTag: (tagId: number) => void;
   onSeek: (secs: number) => void;
   onSelect: (selection: Selection | null) => void;
   snapPointer: (secs: number) => number;
@@ -103,8 +96,9 @@ function DetailName({
 export const DetailPane = memo(function DetailPane({
   sample,
   peaks,
-  allTags,
-  roots,
+  autoPreview,
+  onAutoPreviewChange,
+  onRestart,
   snap,
   waveformMode,
   coloredWaveforms,
@@ -115,8 +109,6 @@ export const DetailPane = memo(function DetailPane({
   gainDb,
   clipReady,
   onToggleFavorite,
-  onAddTag,
-  onRemoveTag,
   onSeek,
   onSelect,
   snapPointer,
@@ -131,25 +123,12 @@ export const DetailPane = memo(function DetailPane({
   onOpenMenu,
 }: Props) {
   const { t } = useTranslation("library");
+  const [height, setHeight] = useState<number | null>(null);
+  const [selectionOpen, setSelectionOpen] = useState(false);
+  const resize = useRef<{ y: number; height: number } | null>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const setPreviewHeight = (next: number) => { setHeight(Math.min(window.innerHeight - 190, Math.max(136, next))); };
   useRenderTiming("DetailPane");
-  const [tagPickerOpen, setTagPickerOpen] = useState(false);
-  const [tagFilter, setTagFilter] = useState("");
-
-  const available = useMemo(() => {
-    if (!sample) return [];
-    const onSample = new Set(sample.tags.map((tag) => tag.id));
-    const needle = tagFilter.trim().toLowerCase();
-    return flattenTags(allTags)
-      .map(({ node }) => node)
-      .filter((node) => !onSample.has(node.id))
-      .filter((node) => !needle || node.path.toLowerCase().includes(needle));
-  }, [allTags, sample, tagFilter]);
-
-  const displayPath = useMemo(
-    () => (sample ? folderChipLabel(sample.path, roots) : ""),
-    [sample, roots],
-  );
-
   const durationSecs = useMemo(() => {
     const fromSample = (sample?.duration_ms ?? 0) / 1000;
     const fromPeaks = (peaks?.duration_ms ?? 0) / 1000;
@@ -169,129 +148,65 @@ export const DetailPane = memo(function DetailPane({
   const volume = sample.path.split("/").slice(0, 3).join("/");
 
   return (
-    <div className="detail-pane">
+    <div ref={pane} className="detail-pane" style={height == null ? undefined : { height }}>
+      <div className="preview-splitter" role="separator" aria-label={t("detail.resizeWave")}
+        tabIndex={0} aria-orientation="horizontal"
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          setPreviewHeight((pane.current?.offsetHeight ?? 184) + (event.key === "ArrowUp" ? 12 : -12));
+        }}
+        onPointerDown={(event) => {
+          resize.current = { y: event.clientY, height: pane.current?.offsetHeight ?? 184 };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (resize.current) setPreviewHeight(resize.current.height + resize.current.y - event.clientY);
+        }}
+        onLostPointerCapture={() => { resize.current = null; }}
+      />
       <div className="detail-header">
-        <button
-          type="button"
-          className={`detail-fav${sample.favorite ? " on" : ""}`}
-          aria-label={t("detail.addTag")}
-          aria-pressed={sample.favorite}
-          onClick={onToggleFavorite}
-        >
-          <StarIcon size={14} weight={sample.favorite ? "fill" : "regular"} />
-        </button>
-
         <div className="detail-identity">
-          <div className="detail-name-row">
-            <DetailName
-              name={sample.filename}
-              onContextMenu={(e) => {
-                onOpenMenu(e.clientX, e.clientY);
-              }}
-            />
-            {sample.missing ? <span className="detail-badge">{t("detail.fileMissing")}</span> : null}
-          </div>
-          <CopyableText text={sample.path} display={displayPath} />
+          <DetailName name={sample.filename} onContextMenu={(event) => { onOpenMenu(event.clientX, event.clientY); }} />
         </div>
-
-        <div className="detail-meta">
-          {sample.tags.map((tag) => {
-            const palette = tagPalette(tag.path, tag.color);
-            return (
-              <span
-                key={tag.id}
-                className="tag-chip tag-chip-removable"
-                style={{ background: palette.bg, color: palette.fg }}
-              >
-                {tag.path}
-                <button
-                  type="button"
-                  className="tag-chip-x"
-                  aria-label={t("detail.removeTag")}
-                  onClick={() => {
-                    onRemoveTag(tag.id);
-                  }}
-                >
-                  <XIcon size={9} />
-                </button>
-              </span>
-            );
-          })}
-
-          <div className="detail-tag-add">
-            <button
-              type="button"
-              className="tag-add-btn"
-              title={t("detail.addTag")}
-              aria-label={t("detail.addTag")}
-              aria-expanded={tagPickerOpen}
-              onPointerDown={(e) => {
-                if (tagPickerOpen) e.stopPropagation();
-              }}
-              onClick={() => {
-                setTagPickerOpen((open) => !open);
-              }}
-            >
-              <PlusIcon size={11} />
+        <button type="button" className="btn-icon" aria-label={t("detail.sampleActions")} aria-haspopup="menu" onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onOpenMenu(rect.left, rect.top);
+        }}><DotsThreeIcon size={18} /></button>
+        <button type="button" className={`btn-icon detail-fav${sample.favorite ? " on" : ""}`}
+          aria-label={t("inspector.favorite")} aria-pressed={sample.favorite} onClick={onToggleFavorite}>
+          <StarIcon size={16} weight={sample.favorite ? "fill" : "regular"} />
+        </button>
+        {selection ? (
+          <div className="detail-selection">
+            <button type="button" className="btn btn-secondary btn-sm" aria-expanded={selectionOpen}
+              onClick={() => { setSelectionOpen((value) => !value); }}>
+              {t("detail.selection")} <span>{(selection.end - selection.start).toFixed(3)} s</span>
             </button>
-            {tagPickerOpen ? (
-              <Popover
-                label={t("detail.addTag")}
-                onClose={() => {
-                  setTagPickerOpen(false);
-                  setTagFilter("");
-                }}
-              >
-                <input
-                  className="input popover-search"
-                  value={tagFilter}
-                  placeholder={t("detail.tagFilter.placeholder")}
-                  aria-label={t("detail.tagFilter.placeholder")}
-                  autoFocus
-                  {...SEARCH_INPUT_ATTRS}
-                  onChange={(e) => {
-                    setTagFilter(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                  }}
-                />
-                {available.length === 0 ? (
-                  <div className="popover-label">
-                    {tagFilter.trim() ? t("detail.tagFilter.empty") : t("detail.noMoreTags")}
+            {selectionOpen ? (
+              <Popover label={t("detail.selection")} onClose={() => { setSelectionOpen(false); }}>
+                <form className="selection-fields" key={`${String(selection.start)}:${String(selection.end)}`}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const values = new FormData(event.currentTarget);
+                    const start = Number(values.get("start"));
+                    const end = Number(values.get("end"));
+                    if (start >= 0 && end > start && end <= durationSecs) {
+                      onSelect({ start, end });
+                      setSelectionOpen(false);
+                    }
+                  }}>
+                  <label>{t("detail.selectionStart")}<input className="input" autoFocus name="start" type="number" step="any" min={0} max={durationSecs} defaultValue={selection.start.toFixed(3)} required /></label>
+                  <label>{t("detail.selectionEnd")}<input className="input" name="end" type="number" step="any" min={0} max={durationSecs} defaultValue={selection.end.toFixed(3)} required /></label>
+                  <div className="selection-actions">
+                    <button className="btn btn-secondary btn-sm" type="button" onClick={() => { onSelect(null); setSelectionOpen(false); }}>{t("detail.clearSelection")}</button>
+                    <button className="btn btn-primary btn-sm" type="submit">{t("detail.applySelection")}</button>
                   </div>
-                ) : (
-                  available.map((node) => (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={() => {
-                        onAddTag(node.id);
-                        setTagPickerOpen(false);
-                        setTagFilter("");
-                      }}
-                    >
-                      <span
-                        className="tree-dot"
-                        style={{ background: tagPalette(node.path, node.color).dot }}
-                      />
-                      {node.path}
-                    </button>
-                  ))
-                )}
+                </form>
               </Popover>
             ) : null}
           </div>
-
-          <div className="detail-divider" />
-          <div className="detail-pills">
-            <span className="meta-pill">{sample.sample_type ?? "—"}</span>
-            <span className="meta-pill">
-              {sample.bpm == null ? "BPM —" : `${Math.round(sample.bpm)} BPM`}
-            </span>
-            <span className="meta-pill">{sample.key_name ?? "Key —"}</span>
-          </div>
-        </div>
+        ) : null}
       </div>
 
       {sample.missing ? (
@@ -342,6 +257,9 @@ export const DetailPane = memo(function DetailPane({
           </div>
           <TransportBar
             durationSecs={durationSecs}
+            autoPreview={autoPreview}
+            onAutoPreviewChange={onAutoPreviewChange}
+            onRestart={onRestart}
             playing={playing}
             canPlay={canPlay}
             playheadActive={playheadActive}

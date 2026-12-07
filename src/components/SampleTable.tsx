@@ -1,3 +1,6 @@
+import { CheckIcon } from "@phosphor-icons/react";
+import { Menu } from "../ui/Menu";
+import { OPTIONAL_COLUMNS } from "../lib/omni";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   CaretDownIcon,
@@ -40,7 +43,7 @@ import { assignSlots, emptySlots, type SlotState } from "../lib/rowSlots";
 import { useStableCallback } from "../lib/useStableCallback";
 import { SampleRowView, type SampleRowHandlers } from "./SampleRowView";
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 35;
 /**
  * Extra rows above/below the viewport so a normal flick does not outrun the
  * rendered rows. Paints are ~1 ms now, so a larger window is cheap.
@@ -73,6 +76,7 @@ interface Props {
   playingId: number | null;
   coloredWaveforms: boolean;
   hiddenColumns: Set<OptionalColumn>;
+  onToggleColumn?: (column: OptionalColumn) => void;
   columnWidths: ColumnWidths;
   columnOrder: TableColumn[];
   sortColumn: SortColumn;
@@ -104,6 +108,7 @@ export const SampleTable = memo(function SampleTable({
   playingId,
   coloredWaveforms,
   hiddenColumns,
+  onToggleColumn,
   columnWidths,
   columnOrder,
   sortColumn,
@@ -126,6 +131,7 @@ export const SampleTable = memo(function SampleTable({
   const { t } = useTranslation("library");
   useRenderTiming("SampleTable");
   const tableRef = useRef<HTMLDivElement>(null);
+  const [columnMenu, setColumnMenu] = useState<{ x: number; y: number } | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastScrollAt = useRef(0);
@@ -548,6 +554,20 @@ export const SampleTable = memo(function SampleTable({
       <div
         className="sample-table-header"
         ref={headerRef}
+        tabIndex={0}
+        aria-label={t("table.columnSettings")}
+        onContextMenu={(event) => {
+          if (!onToggleColumn) return;
+          event.preventDefault();
+          setColumnMenu({ x: event.clientX, y: event.clientY });
+        }}
+        onKeyDown={(event) => {
+          if (!onToggleColumn || (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey))) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          setColumnMenu({ x: rect.left + 12, y: rect.bottom });
+        }}
         style={{ gridTemplateColumns: template }}
       >
         <span />
@@ -555,6 +575,22 @@ export const SampleTable = memo(function SampleTable({
         <span aria-hidden />
       </div>
 
+      {columnMenu && onToggleColumn ? (
+        <Menu {...columnMenu} label={t("table.columnSettings")}
+          entries={OPTIONAL_COLUMNS.map((column) => {
+            const checked = !hiddenColumns.has(column);
+            return { kind: "item", id: column, label: columnLabel(column), checked, icon: checked ? <CheckIcon size={14} /> : null };
+          })}
+          onSelect={(id) => {
+            const column = OPTIONAL_COLUMNS.find((item) => item === id);
+            if (column) onToggleColumn(column);
+          }}
+          onClose={() => {
+            setColumnMenu(null);
+            headerRef.current?.focus();
+          }}
+        />
+      ) : null}
       <div className="sample-table-body" ref={scrollRef} role="listbox" aria-multiselectable>
         {/* Row lines are the container's background, so an area the browser has
           * scrolled to before React renders its rows (fast flicks, scrollbar

@@ -18,7 +18,7 @@ describe("syncChipOrder", () => {
   });
 
   it("drops chips that are no longer present", () => {
-    expect(syncChipOrder(["folder", "bpm", "key"], new Set(["bpm"]))).toEqual(["bpm"]);
+    expect(syncChipOrder(["type", "bpm", "key"], new Set(["bpm"]))).toEqual(["bpm"]);
   });
 
   it("appends simultaneous new chips in appendOrder", () => {

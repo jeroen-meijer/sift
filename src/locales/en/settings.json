@@ -1,6 +1,7 @@
 {
   "title": "Settings",
   "nav": {
+    "label": "Settings categories",
     "appearance": "Appearance",
     "playback": "Playback",
     "library": "Library",
@@ -178,6 +179,9 @@
       "hint": "What's installed."
     },
     "updates": {
+      "notes": "Release notes",
+      "retry": "Retry install",
+      "later": "Later",
       "check": "Check for updates",
       "checking": "Checking…",
       "upToDate": "You have the latest version.",

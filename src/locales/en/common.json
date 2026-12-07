@@ -14,10 +14,17 @@
     "windowControls": "Window controls",
     "minimize": "Minimize",
     "maximize": "Maximize",
-    "restore": "Restore"
+    "restore": "Restore",
+    "compactView": "Compact view",
+    "fullView": "Full view",
+    "showDetails": "Show sample details",
+    "hideDetails": "Hide sample details",
+    "libraryActions": "Library actions"
   },
   "omni": {
-    "placeholder": "Search names, or type # b: k: for filters",
+    "placeholder": "Search samples",
+    "folderScope": "Folder scope",
+    "filters": "Filters",
     "chip": {
       "folder": "folder",
       "tag": "tag",
@@ -76,7 +83,10 @@
     "analyzing": "Analyzing…",
     "processingProgress": "{{done}} of {{total}}",
     "processingCount": "{{done}}",
-    "onlineOnly": "Online only"
+    "onlineOnly": "Online only",
+    "indexed": "Library indexed",
+    "samples_one": "{{count}} sample",
+    "samples_other": "{{count}} samples"
   },
   "menu": {
     "open": "Open",

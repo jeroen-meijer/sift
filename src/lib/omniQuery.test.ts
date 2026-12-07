@@ -54,7 +54,7 @@ describe("parseOmniQuery", () => {
     expect(state.tagsExclude).toEqual(["vocals"]);
     expect(state.sampleType).toBe("loop");
     expect(state.text).toBe("");
-    expect(chipKinds).toEqual(["bpm", "key", "tag"]);
+    expect(chipKinds).toEqual(["bpm", "key", "tag", "type"]);
   });
 
   it("expands single BPM to ±2", () => {
