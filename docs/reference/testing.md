@@ -10,6 +10,8 @@
 
 Put engine tests next to their modules. UI tests can run an egui frame with pointer and keyboard events without opening a native window. Use both release and debug profiles when diagnosing responsiveness. Set `SIFT_PROFILE=1` to log startup, library, analysis and playback timings. Set `SIFT_PROFILE_LOG` to choose the log path.
 
+Regular CI runs the Rust suite on Ubuntu. It adds macOS or Windows when the diff touches platform code, playback, file drag, installers, or shared build settings. Keep the path list in [the CI platform selector](../../tool/ci_platforms.sh) up to date when adding platform-specific code. For a release, the publish workflow tests on Ubuntu, Apple Silicon macOS, and Windows and builds every installer before publishing. The macOS and Windows tests use the same release profile as their installer builds. The Windows bridge test restores the release-build cache when available.
+
 ## Desktop smoke test
 
 Run the packaged app against a disposable index and a small set of audio files. On macOS you can launch the bundle binary directly with `HOME` set to a temporary directory. Pass a sample folder as the first argument to index it on launch.

@@ -31,7 +31,7 @@ just check
 just build-macos
 ```
 
-Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `just setup`. CI runs Rust checks on Linux, macOS, and Windows. Run preflight before pushing code. For release builds, see [packaging and release](docs/reference/tech-stack.md#packaging-and-release).
+Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `just setup`. See [testing](docs/reference/testing.md) for the CI platform rules. Run preflight before pushing code. For release builds, see [packaging and release](docs/reference/tech-stack.md#packaging-and-release).
 
 ## Conventions
 
