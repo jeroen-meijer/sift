@@ -1,5 +1,7 @@
 ## Upcoming
 
+- fix(app): resize Full and Compact views beyond their old width and height limits
+
 ## 1.0.2
 
 - feat(updates): see what’s new and install with one click on macOS and Windows. Choose Later to hide the startup prompt until a newer version is available, or reopen it from the update icon.

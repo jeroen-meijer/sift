@@ -30,10 +30,10 @@ impl View {
         }
     }
 
-    pub fn limits(self) -> (Vec2, Vec2) {
+    pub fn min_size(self) -> Vec2 {
         match self {
-            Self::Full => (vec2(900., 620.), vec2(2560., 1600.)),
-            Self::Compact => (vec2(440., 420.), vec2(550., 1050.)),
+            Self::Full => vec2(900., 620.),
+            Self::Compact => vec2(440., 420.),
         }
     }
 
@@ -45,9 +45,8 @@ impl View {
     }
 
     fn clamp_size(self, size: [f32; 2]) -> Vec2 {
-        let (min, max) = self.limits();
         if size.iter().all(|side| side.is_finite() && *side > 0.) {
-            vec2(size[0], size[1]).clamp(min, max)
+            vec2(size[0], size[1]).max(self.min_size())
         } else {
             self.default_size()
         }
@@ -148,7 +147,7 @@ impl Workspace {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         state.waveform_height = if state.waveform_height.is_finite() {
-            state.waveform_height.clamp(142., View::Full.limits().1.y)
+            state.waveform_height.max(142.)
         } else {
             Self::default().waveform_height
         };
@@ -179,8 +178,12 @@ impl Workspace {
     }
 
     pub fn record_size(&mut self, current: Vec2) {
-        let (min, max) = self.view.limits();
-        if current.x >= min.x && current.x <= max.x && current.y >= min.y && current.y <= max.y {
+        let min = self.view.min_size();
+        if current.x.is_finite()
+            && current.y.is_finite()
+            && current.x >= min.x
+            && current.y >= min.y
+        {
             match self.view {
                 View::Full => self.full_size = [current.x, current.y],
                 View::Compact => self.compact_size = [current.x, current.y],
@@ -190,7 +193,7 @@ impl Workspace {
 
     pub fn restore_window(&self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
-        self.apply_limits(ctx);
+        self.apply_min_size(ctx);
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(self.window_size()));
     }
 
@@ -201,15 +204,8 @@ impl Workspace {
         })
     }
 
-    pub fn apply_limits(&self, ctx: &egui::Context) {
-        let (min, max) = self.view.limits();
-        if self.view == View::Compact {
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
-            ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(max));
-        } else {
-            ctx.send_viewport_cmd(ViewportCommand::MaxInnerSize(max));
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
-        }
+    pub fn apply_min_size(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(self.view.min_size()));
     }
 }
 
@@ -313,14 +309,19 @@ mod tests {
     }
 
     #[test]
-    fn old_mode_geometry_cannot_replace_the_new_modes_saved_size() {
-        let mut state = Workspace {
-            view: View::Compact,
-            ..Default::default()
-        };
-        state.record_size(vec2(490., 680.));
-        state.record_size(View::Full.default_size());
-        assert_eq!(state.compact_size, [490., 680.]);
+    fn both_modes_keep_sizes_above_the_old_caps() {
+        for (view, size) in [
+            (View::Compact, vec2(700., 1200.)),
+            (View::Full, vec2(3000., 1800.)),
+        ] {
+            let mut state = Workspace {
+                view,
+                ..Default::default()
+            };
+            state.record_size(size);
+            state.record_size(view.min_size() - vec2(1., 1.));
+            assert_eq!(state.window_size(), size);
+        }
     }
 
     #[test]
@@ -329,7 +330,7 @@ mod tests {
             View::Compact.clamp_size([f32::NAN, 690.]),
             View::Compact.default_size()
         );
-        assert_eq!(View::Compact.clamp_size([610., 690.]), vec2(550., 690.));
+        assert_eq!(View::Compact.clamp_size([410., 690.]), vec2(440., 690.));
     }
 
     #[test]
