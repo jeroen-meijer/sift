@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2024"
 publish = false
 
+[features]
+screenshot = []
+
 [dependencies]
 sift-engine = { path = "../engine" }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "system_fonts", "wgpu_no_default_features", "x11", "wayland"] }

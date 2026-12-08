@@ -11,6 +11,8 @@ mod library;
 mod media;
 mod palettes;
 mod sample_menu;
+#[cfg(feature = "screenshot")]
+mod screenshot;
 mod search;
 mod settings;
 mod table;
@@ -190,6 +192,8 @@ struct Browser {
     scroll_rows: ScrollRows,
     first_frame: bool,
     window_focused: bool,
+    #[cfg(feature = "screenshot")]
+    screenshot_ready: Option<PathBuf>,
 }
 
 struct ClipExport {
@@ -275,6 +279,8 @@ impl Browser {
             scroll_rows: ScrollRows::Keep,
             first_frame: true,
             window_focused: true,
+            #[cfg(feature = "screenshot")]
+            screenshot_ready: std::env::var_os("SIFT_SCREENSHOT_READY").map(PathBuf::from),
         };
         browser.load_library(ctx, folder);
         browser
@@ -1690,6 +1696,8 @@ impl eframe::App for Browser {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        #[cfg(feature = "screenshot")]
+        screenshot::prepare_frame(self, ui.ctx());
         let colors = chrome::palette(ui.ctx());
         if std::mem::take(&mut self.first_frame) {
             profile_log::milestone("boot.first_frame", "");

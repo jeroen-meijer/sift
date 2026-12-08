@@ -11,6 +11,12 @@ setup:
 run:
     cargo run --locked -p sift
 
+# Regenerate the README screenshot on macOS with a disposable demo library.
+[macos]
+[positional-arguments]
+screenshot output="assets/screenshot.png":
+    bash tool/screenshot.sh "$1"
+
 # Format the Rust workspace.
 fmt:
     cargo fmt --all

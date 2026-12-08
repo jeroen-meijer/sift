@@ -23,3 +23,9 @@ Run the packaged app against a disposable index and a small set of audio files. 
 5. Check Settings → About and, when available, drag a sample and a selected waveform clip into a DAW.
 
 Use the actual operating system to verify the app bundle, title bar, audio devices and external drag. Record the platform and any steps you could not verify.
+
+## README screenshot
+
+Run `just screenshot` from a logged-in macOS desktop with the Xcode Command Line Tools and Bun installed. The recipe builds Sift with a capture-only feature, generates synthetic WAVs in a temporary library, waits for analysis and waveforms to finish, and captures only the Sift window. Give your terminal Screen Recording permission if macOS asks, then rerun the recipe.
+
+Review `assets/screenshot.png` before committing a refresh. Use `just screenshot /tmp/sift-preview.png` to preview a capture without replacing the README image.

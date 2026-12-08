@@ -17,8 +17,6 @@
   <a href="https://github.com/jeroen-meijer/sift/releases/latest/download/Sift_Windows_x64-setup.exe"><img alt="Download" src="https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white" /></a>
 </p>
 
-Upgrading from Sift 0.5.x? Download and install the new version from the buttons above. Sift opens your existing sample library after the upgrade.
-
 <p align="center">
   <img src="assets/screenshot.png" alt="Sift screenshot" width="900" />
 </p>
@@ -46,6 +44,8 @@ just run
 ```
 
 Add a sample folder, then browse and play.
+
+On macOS, run `just screenshot` to refresh the README screenshot. See [the screenshot recipe](docs/reference/testing.md#readme-screenshot).
 
 Lint, test, release, and contributor conventions: [AGENTS.md](AGENTS.md).
 Docs map for agents and maintainers: [docs/README.md](docs/README.md).

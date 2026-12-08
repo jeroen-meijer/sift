@@ -17,6 +17,8 @@ App icon and logo sources: [`assets/brand/`](../assets/brand/README.md). Platfor
 
 Root of the repo keeps user-facing and contributor files only. Keep `README.md`, `AGENTS.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, `LICENSE`, `CONTRIBUTING.md`, and `SECURITY.md` there.
 
+Keep the root README evergreen. Put temporary announcements and version-specific upgrade instructions in the release notes.
+
 ## Naming
 
 - Under `docs/`: `kebab-case.md` (dots allowed in versioned names such as `v1.1-gaps.md`).
