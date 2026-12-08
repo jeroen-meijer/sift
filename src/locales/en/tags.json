@@ -7,22 +7,22 @@
       "inside": "Add tag inside {{name}}"
     },
     "filterPlaceholder": "Find a tag",
-    "footer": "{{total}} tags · {{top}} top-level",
+    "footer": "{{total}} tags ({{top}} at the top level)",
     "toggleBranch": "Expand or collapse {{name}}",
     "back": "Back to tags"
   },
   "editor": {
     "editing": "Editing tag",
     "selectHint": "Pick a tag on the left to rename, recolor, move or delete it.",
-    "counts_one": "{{samples}} samples · {{count}} child",
-    "counts_other": "{{samples}} samples · {{count}} children",
+    "counts_one": "{{samples}} samples, {{count}} child tag",
+    "counts_other": "{{samples}} samples, {{count}} child tags",
     "name": {
       "label": "Name",
-      "hint": "Full path <0>{{path}}</0>. Renaming it updates every sample and chip."
+      "hint": "Full path <0>{{path}}</0>. Sift updates this tag on samples and filters when you rename it."
     },
     "parent": {
       "label": "Parent",
-      "hint": "Moving a tag carries its children with it.",
+      "hint": "Child tags move with this tag.",
       "none": "Top level",
       "search": "Find a parent"
     },
@@ -49,15 +49,15 @@
   "deleteDialog": {
     "cascade": {
       "title": "Delete <0>{{name}}</0> and everything under it?",
-      "body": "This is a parent tag. Deleting it also deletes its <0>{{children}} child tags</0>, and removes all of them from <0>{{samples}} samples</0>."
+      "body": "Sift also deletes <0>{{children}} child tags</0> and removes these tags from <0>{{samples}} samples</0>."
     },
     "simple": {
       "title": "Delete <0>{{name}}</0>?",
-      "body_one": "It is removed from {{count}} sample.",
-      "body_other": "It is removed from {{count}} samples."
+      "body_one": "Sift removes the tag from {{count}} sample.",
+      "body_other": "Sift removes the tag from {{count}} samples."
     },
     "willBeDeleted": "Will be deleted",
-    "filesUntouched": "Audio files are never modified.",
+    "filesUntouched": "Your audio files stay on disk.",
     "confirm_one": "Delete {{count}} tag",
     "confirm_other": "Delete {{count}} tags"
   },

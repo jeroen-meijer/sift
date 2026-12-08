@@ -23,7 +23,7 @@ export function TypeEditor({ value, onChange, onConfirm, onCancel }: Props) {
 
 
   return (
-    <OmniEditorChrome title={t("omni.editor.typeTitle")} onConfirm={onConfirm} onCancel={onCancel}>
+    <OmniEditorChrome title={t("omni.editor.typeTitle")} onConfirm={onConfirm}>
       <div
         ref={ref}
         className="omni-type-editor"

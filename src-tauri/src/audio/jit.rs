@@ -10,6 +10,7 @@ use hound::{SampleFormat, WavSpec, WavWriter};
 
 use crate::audio::decode::decode_file;
 use crate::error::{AppError, AppResult};
+use crate::fs_ready::{Availability, classify_path};
 use crate::ids::f64_to_usize;
 
 /// Render `[start_secs, end_secs)` from `path` into a WAV at `out_path`.
@@ -62,6 +63,9 @@ pub fn save_clip(
     end_secs: f64,
     destination: &Path,
 ) -> AppResult<()> {
+    if classify_path(source) != Availability::Local {
+        return Err(AppError::msg("sample audio is not available locally"));
+    }
     if !destination.is_absolute()
         || !destination
             .extension()

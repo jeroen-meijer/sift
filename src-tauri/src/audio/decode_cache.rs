@@ -78,11 +78,6 @@ impl DecodeCache {
     }
 
     #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    #[cfg(test)]
     pub const fn used_bytes(&self) -> u64 {
         self.used_bytes
     }
@@ -196,7 +191,7 @@ mod tests {
         assert!(!hit1);
         assert!(hit2);
         assert!(Arc::ptr_eq(&a, &b));
-        assert_eq!(lock(&cache).len(), 1);
+        assert_eq!(lock(&cache).entries.len(), 1);
     }
 
     #[test]
@@ -210,7 +205,7 @@ mod tests {
         // Touch a so b is oldest.
         let _ = cache.get_fresh(&a);
         cache.insert_decoded(c.clone(), tiny(12), None);
-        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.entries.len(), 2);
         assert!(cache.entries.contains_key(&a));
         assert!(!cache.entries.contains_key(&b));
         assert!(cache.entries.contains_key(&c));
@@ -220,7 +215,7 @@ mod tests {
     fn entry_larger_than_budget_is_not_retained() {
         let mut cache = DecodeCache::new(40);
         cache.insert_decoded(PathBuf::from("/big"), tiny(20), None); // 80 bytes
-        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.entries.len(), 0);
         assert_eq!(cache.used_bytes(), 0);
     }
 

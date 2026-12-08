@@ -4,4 +4,5 @@ mod catalog;
 mod detect;
 mod map;
 
-pub use catalog::{CatalogStatus, SpliceHit, lookup, refresh_catalog_status};
+pub use catalog::CatalogStatus;
+pub use catalog::{SpliceHit, lookup, refresh_catalog_status};

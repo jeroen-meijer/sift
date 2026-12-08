@@ -59,7 +59,7 @@ export function TagDeleteDialog({ tag, targets, onCancel, onConfirm }: Props) {
                 key={node.id}
                 style={{ paddingLeft: (node.path.split("/").length - rootDepth) * 15 }}
               >
-                {node.path} <span className="delete-list-count">· {formatCount(node.sample_count)}</span>
+                {node.path} <span className="delete-list-count">({formatCount(node.sample_count)})</span>
               </span>
             ))}
           </div>

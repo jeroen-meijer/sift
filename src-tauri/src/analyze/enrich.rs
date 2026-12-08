@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
-use tauri::{AppHandle, Manager};
 
 use crate::db::Db;
 use crate::db::schema::samples::dsl as samples_dsl;
@@ -15,7 +14,6 @@ use crate::error::AppResult;
 use crate::ids::{id_from_i64, id_to_i64};
 use crate::meta_source::{MetaSource, should_write};
 use crate::splice::{self, SpliceHit};
-use crate::state::AppState;
 
 /// Whether Settings has Splice metadata enabled (default true when unset).
 pub fn splice_enabled(conn: &mut SqliteConnection) -> AppResult<bool> {
@@ -207,7 +205,7 @@ fn apply_hit(
 
 /// Refresh metadata for every non-missing sample (Splice catalog only).
 /// Drives the shared work bar while matching.
-pub fn refresh_metadata_all(app: &AppHandle, db: &Db) -> AppResult<u64> {
+pub fn refresh_metadata_all(app: &impl super::work::AnalysisSink, db: &Db) -> AppResult<u64> {
     if !db.with_conn(splice_enabled)? {
         return Ok(0);
     }
@@ -243,9 +241,7 @@ pub fn refresh_metadata_all(app: &AppHandle, db: &Db) -> AppResult<u64> {
     super::work::finish(app, total);
 
     if !changed_ids.is_empty() {
-        app.state::<AppState>()
-            .changes
-            .push(app, "refresh-metadata", false, &changed_ids);
+        app.changed("refresh-metadata", false, &changed_ids);
     }
     Ok(changed)
 }

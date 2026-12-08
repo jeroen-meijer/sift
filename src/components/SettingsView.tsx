@@ -449,7 +449,7 @@ export function SettingsView({
                   </button>
                 </Row>
 
-                <Row title={t("analysis.jitCache.label")} hint={`${stats.clips_dir} · ${formatBytes(stats.clips_bytes)}`}>
+                <Row title={t("analysis.jitCache.label")} hint={`${stats.clips_dir} (${formatBytes(stats.clips_bytes)})`}>
                   <div className="settings-button-pair">
                     <button type="button" className="btn btn-secondary btn-sm" onClick={onChangeCacheDir}>
                       {t("analysis.jitCache.change")}

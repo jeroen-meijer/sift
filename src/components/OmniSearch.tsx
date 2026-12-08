@@ -379,13 +379,13 @@ export const OmniSearch = memo(function OmniSearch({
   }
 
   const bpmLabel = omniHasBpm(value)
-    ? `${String(value.bpmMax == null && value.bpmMin != null ? value.bpmMin - 2 : value.bpmMin ?? "…")}–${String(value.bpmMax ?? (value.bpmMin == null ? "…" : value.bpmMin + 2))} BPM`
+    ? `${String(value.bpmMax == null && value.bpmMin != null ? value.bpmMin - 2 : value.bpmMin ?? "…")} to ${String(value.bpmMax ?? (value.bpmMin == null ? "…" : value.bpmMin + 2))} BPM`
     : null;
   const typeLabel = value.sampleType === "all" ? null : t(value.sampleType === "loop" ? "omni.type.loops" : "omni.type.oneShots");
   const keyLabel = value.key ? formatOmniKey(value.key) : null;
   const filterSummaries: Record<OmniTriggerKind, ReactNode> = {
-    bpm: bpmLabel && [bpmLabel, halfDouble ? t("omni.halfDouble") : null].filter(Boolean).join(" · "),
-    key: keyLabel && [keyLabel, relativeKey && value.key?.mode !== "either" ? t("omni.relative") : null].filter(Boolean).join(" · "),
+    bpm: bpmLabel && [bpmLabel, halfDouble ? t("omni.halfDouble") : null].filter(Boolean).join(", "),
+    key: keyLabel && [keyLabel, relativeKey && value.key?.mode !== "either" ? t("omni.relative") : null].filter(Boolean).join(", "),
     type: typeLabel,
     tag: omniHasTags(value) ? tagParts : null,
   };

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use diesel::dsl::{exists, not, sql};
 use diesel::prelude::*;
 use diesel::sql_types::Text;
-use diesel::sqlite::SqliteConnection;
+use diesel::sqlite::{Sqlite, SqliteConnection};
 use serde::{Deserialize, Serialize};
 
 use crate::db::models::Sample;
@@ -52,7 +52,7 @@ pub struct SampleDto {
     pub date_created_ms: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Query {
     pub folder_prefix: Option<String>,
@@ -173,6 +173,20 @@ fn order_sql(sort_column: &str, sort_direction: &str) -> &'static str {
                 "date_created_ms ASC NULLS LAST"
             }
         }
+        "duration" => {
+            if desc {
+                "duration_ms DESC NULLS LAST"
+            } else {
+                "duration_ms ASC NULLS LAST"
+            }
+        }
+        "folder" => {
+            if desc {
+                "parent_path COLLATE NOCASE DESC"
+            } else {
+                "parent_path COLLATE NOCASE ASC"
+            }
+        }
         "favorite" => {
             if desc {
                 "favorite DESC, filename COLLATE NOCASE ASC"
@@ -192,9 +206,21 @@ fn load_tags_for(conn: &mut SqliteConnection, samples: &mut [SampleDto]) -> AppR
         .iter()
         .map(|s| id_from_i64(s.id))
         .collect::<AppResult<_>>()?;
-    let rows: Vec<(i32, i32, String, Option<String>)> = sample_tags_dsl::sample_tags
+    let mut by_id = tag_chips(conn, Some(&ids))?;
+    for sample in samples.iter_mut() {
+        if let Some(tags) = by_id.remove(&sample.id) {
+            sample.tags = tags;
+        }
+    }
+    Ok(())
+}
+
+pub fn tag_chips(
+    conn: &mut SqliteConnection,
+    ids: Option<&[i32]>,
+) -> AppResult<HashMap<i64, Vec<TagChip>>> {
+    let mut query = sample_tags_dsl::sample_tags
         .inner_join(tags_dsl::tags)
-        .filter(sample_tags_dsl::sample_id.eq_any(&ids))
         .select((
             sample_tags_dsl::sample_id,
             tags_dsl::id,
@@ -202,14 +228,24 @@ fn load_tags_for(conn: &mut SqliteConnection, samples: &mut [SampleDto]) -> AppR
             tags_dsl::color,
         ))
         .order(tags_dsl::path.asc())
-        .load(conn)?;
+        .into_boxed();
+    if let Some(ids) = ids {
+        query = query.filter(sample_tags_dsl::sample_id.eq_any(ids));
+    }
+    let rows: Vec<(i32, i32, String, Option<String>)> = query.load(conn)?;
 
     let mut by_id: HashMap<i64, Vec<TagChip>> = HashMap::new();
+    let mut inherited = HashMap::new();
     for (sample_id, tag_id, path, stored_color) in rows {
         let color = stored_color.or_else(|| {
-            crate::tags::resolve_color(conn, id_to_i64(tag_id))
-                .ok()
-                .flatten()
+            inherited
+                .entry(tag_id)
+                .or_insert_with(|| {
+                    crate::tags::resolve_color(conn, id_to_i64(tag_id))
+                        .ok()
+                        .flatten()
+                })
+                .clone()
         });
         by_id
             .entry(id_to_i64(sample_id))
@@ -220,27 +256,18 @@ fn load_tags_for(conn: &mut SqliteConnection, samples: &mut [SampleDto]) -> AppR
                 color,
             });
     }
-    for sample in samples.iter_mut() {
-        if let Some(tags) = by_id.remove(&sample.id) {
-            sample.tags = tags;
-        }
-    }
-    Ok(())
+    Ok(by_id)
 }
 
 /// Split a search string into words. Spaces and the separators common in
 /// sample names (`_`, `-`, `.`) all count as word breaks.
-fn search_tokens(text: &str) -> Vec<String> {
+pub fn search_tokens(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| c.is_whitespace() || matches!(c, '_' | '-' | '.'))
         .filter(|t| !t.is_empty())
-        .map(str::to_owned)
-        .collect()
 }
 
-pub fn list_samples(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<SampleDto>> {
-    let mut q = samples_dsl::samples
-        .select(Sample::as_select())
-        .into_boxed();
+fn filtered_samples(query: &Query) -> crate::db::schema::samples::BoxedQuery<'_, Sqlite> {
+    let mut q = samples_dsl::samples.into_boxed();
 
     if let Some(prefix) = query.folder_prefix.as_deref().filter(|s| !s.is_empty()) {
         let like = format!("{}{}%", escape_like(prefix), std::path::MAIN_SEPARATOR);
@@ -257,7 +284,7 @@ pub fn list_samples(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec
         for token in search_tokens(text) {
             q = q.filter(
                 samples_dsl::filename
-                    .like(format!("%{}%", escape_like(&token)))
+                    .like(format!("%{}%", escape_like(token)))
                     .escape('\\'),
             );
         }
@@ -363,10 +390,21 @@ pub fn list_samples(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec
         q = q.limit(i64::MAX).offset(offset);
     }
 
-    let rows: Vec<Sample> = q.load(conn)?;
+    q
+}
+
+pub fn list_samples(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<SampleDto>> {
+    let rows: Vec<Sample> = filtered_samples(query)
+        .select(Sample::as_select())
+        .load(conn)?;
     let mut samples: Vec<SampleDto> = rows.into_iter().map(sample_to_dto).collect();
     load_tags_for(conn, &mut samples)?;
     Ok(samples)
+}
+
+#[cfg(feature = "native-browser")]
+pub fn matching_sample_ids(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<i32>> {
+    Ok(filtered_samples(query).select(samples_dsl::id).load(conn)?)
 }
 
 /// Normalized lowercase key tokens that should match `key` (enharmonics + optional relatives).
@@ -712,6 +750,7 @@ fn apply_classified(
 /// libraries indexed before those columns existed get dates without a reindex.
 ///
 /// When `app` is set, drives the bottom-right work bar.
+#[cfg(feature = "desktop")]
 pub fn refresh_availability_all(
     db: &crate::db::Db,
     app: Option<&tauri::AppHandle>,
@@ -1141,14 +1180,6 @@ pub struct SampleMetaSnapshot {
     pub key_source: Option<String>,
     pub sample_type: Option<String>,
     pub sample_type_source: Option<String>,
-}
-
-/// `(favorite, bpm, key_name, sample_type)` as stored for one sample.
-pub type SampleMeta = (bool, Option<f64>, Option<String>, Option<String>);
-
-pub fn sample_meta_snapshot(conn: &mut SqliteConnection, id: i64) -> AppResult<SampleMeta> {
-    let snap = sample_meta_snapshot_full(conn, id)?;
-    Ok((snap.favorite, snap.bpm, snap.key, snap.sample_type))
 }
 
 pub fn sample_meta_snapshot_full(

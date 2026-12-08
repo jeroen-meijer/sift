@@ -1,7 +1,7 @@
 {
   "generic": "Something went wrong.",
   "library": {
-    "migrate_failed": "Library database migrate failed.",
+    "migrate_failed": "Could not update the library database.",
     "add_refused": "Could not add that library folder."
   },
   "sample": {
@@ -15,7 +15,7 @@
     "save_failed": "Could not save that setting."
   },
   "drag": {
-    "failed": "Could not export for drag."
+    "failed": "Could not prepare the file to drag."
   },
   "error": {
     "generic": "Something went wrong."

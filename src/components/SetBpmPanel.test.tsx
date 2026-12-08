@@ -169,7 +169,7 @@ describe("SetBpmPanel", () => {
   it("offers the beats section only when a length is known", () => {
     renderPanel({ focused: sample({ duration_ms: null }), targets: [sample({ duration_ms: null })] });
     expect(screen.queryByRole("button", { name: /4 beats/ })).toBeNull();
-    expect(screen.getByText(/needs the sample's length/)).toBeVisible();
+    expect(screen.getByText(/needs the sample length/)).toBeVisible();
   });
 
   it("cannot clear a BPM that is not set", () => {

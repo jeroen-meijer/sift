@@ -1,35 +1,106 @@
+mod analysis;
 mod chrome;
 mod detail;
+mod edits;
+mod file_drag;
+mod folder_menu;
+mod inspector;
 mod library;
 mod media;
+mod sample_menu;
+mod search;
+mod settings;
 mod table;
+mod tag_manager;
+mod tag_picker;
 mod waveform;
+mod worker;
+mod workspace;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use sift_lib::native_browser::{
-    BrowserLibrary, PlayerEngine, SamplePlayType, preview_audio, read_library,
+    BrowserLibrary, FolderEdit, FolderNode, LibraryPreferences, PlayerEngine, PreviewAudio,
+    SampleEdit, SamplePlayType, SampleQuery, add_library_folder, matching_samples, read_library,
+    render_drag_clip, save_clip,
 };
 
-use chrome::{ChromeButton, Icon};
-use detail::{Action, Detail, Snap, Transport};
-use library::{Column, Library};
-use media::{Media, Preview};
-use table::{Table, TableAction};
-use waveform::Display;
+use analysis::{Analysis, CustomAnalysis, Maintenance};
+use chrome::PopupMotion as _;
+use chrome::{ButtonStyle, CONTROL_GAP, CONTROL_HEIGHT, ChromeButton, Icon};
+use detail::{Action, Detail, Snap};
+use edits::{Edit, Edits};
+use inspector::Inspector;
+use library::Library;
+use media::Media;
+use sample_menu::{Command, SampleMenu};
+use search::Omnibox;
+use settings::Settings;
+use table::{ScrollRows, Table, TableAction};
+use tag_manager::{ManagerAction, TagManager};
+use tag_picker::TagPicker;
+use waveform::{Display, Wave};
+use worker::Worker;
+use workspace::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, View, Workspace};
 
 const APP_NAME: &str = "Sift Native POC";
+
+fn take_preview_keys(input: &mut egui::InputState) -> (bool, bool) {
+    let modifiers = input.modifiers;
+    (
+        input.consume_key(modifiers, egui::Key::Enter),
+        input.consume_key(modifiers, egui::Key::Space),
+    )
+}
+
+fn sidebar_edge(ui: &Ui, region: Rect, preferred_width: &mut f32) -> (f32, bool) {
+    const BROWSER_MIN_WIDTH: f32 = 400.;
+    let max_width =
+        (region.width() - BROWSER_MIN_WIDTH).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+    let width = preferred_width.min(max_width);
+    let edge = region.left() + width;
+    let handle = Rect::from_min_max(
+        pos2(edge - 4., region.top()),
+        pos2(edge + 4., region.bottom()),
+    );
+    let response = ui
+        .interact(
+            handle,
+            ui.scope_id().with("resize folder sidebar"),
+            egui::Sense::drag(),
+        )
+        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+    let grab = response.id.with("edge offset");
+    if response.drag_started()
+        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
+    {
+        ui.data_mut(|data| data.insert_temp(grab, edge - origin.x));
+    }
+    if (response.dragged() || response.drag_stopped())
+        && let Some(pointer) = response.interact_pointer_pos()
+        && let Some(offset) = ui.data_mut(|data| data.get_temp::<f32>(grab))
+    {
+        *preferred_width = (pointer.x + offset - region.left()).clamp(SIDEBAR_MIN_WIDTH, max_width);
+    }
+    if response.drag_stopped() {
+        ui.data_mut(|data| data.remove::<f32>(grab));
+    }
+    (
+        region.left() + preferred_width.min(max_width),
+        response.hovered() || response.dragged(),
+    )
+}
 
 fn main() -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("dev.jfk.sift.native-poc")
         .with_title(APP_NAME)
-        .with_inner_size([1320., 800.])
-        .with_min_inner_size([940., 610.]);
+        .with_inner_size(View::Full.default_size());
     if cfg!(target_os = "macos") {
         viewport = viewport
             .with_fullsize_content_view(true)
@@ -38,6 +109,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport,
+        persist_window: false,
         ..Default::default()
     };
     let folder = std::env::args_os().nth(1).map(PathBuf::from);
@@ -45,85 +117,147 @@ fn main() -> eframe::Result {
         APP_NAME,
         options,
         Box::new(|cc| {
+            let workspace = Workspace::load();
+            workspace.restore_window(&cc.egui_ctx);
             if let Some(window) = cc.winit_window() {
                 window.set_visible(true);
                 window.request_redraw();
             }
-            Ok(Box::new(Browser::new(&cc.egui_ctx, folder)))
+            Ok(Box::new(Browser::new(&cc.egui_ctx, workspace, folder)))
         }),
     )
 }
 
-type LibraryLoad = Receiver<Result<Library, String>>;
+enum LibraryEvent {
+    Scanned(u64),
+    Loaded(Result<Library, String>),
+}
 
 struct Browser {
     library: Library,
-    loading: Option<LibraryLoad>,
+    loading: Option<Receiver<LibraryEvent>>,
+    scanned: Option<u64>,
+    notice: Option<String>,
+    edits: Edits,
     chosen: Option<usize>,
+    selected_ids: BTreeSet<i32>,
     visible: Vec<usize>,
-    query: String,
-    folder: Option<PathBuf>,
+    workspace: Workspace,
     expanded: BTreeSet<PathBuf>,
-    favorites: bool,
-    sort: (Column, bool),
-    bpm: (Option<f64>, Option<f64>),
-    bpm_draft: [String; 2],
+    folder_to_reveal: Option<PathBuf>,
+    search_job: Worker<SampleQuery, (SampleQuery, Vec<i32>)>,
+    displayed_query: Option<SampleQuery>,
+    export_job: Worker<ClipExport, ()>,
+    drag_job: Worker<ClipRequest, PathBuf>,
+    clip_request: Option<ClipRequest>,
+    drag_clip: Option<PathBuf>,
+    omnibox: Omnibox,
     media: Media,
-    preview: Option<Box<Preview>>,
+    wave: Option<Arc<Wave>>,
+    audio_duration: Option<f64>,
     player: PlayerEngine,
-    transport: Transport,
-    queued_play: bool,
+    settings: Option<Settings>,
+    save_preferences: Worker<LibraryPreferences, ()>,
+    tag_manager: Option<TagManager>,
+    tag_picker: Option<TagPicker>,
+    remove_folder: Option<FolderNode>,
+    remove_sample: Option<i64>,
+    inspector: Inspector,
+    sample_menu: SampleMenu,
+    analysis: Analysis,
+    custom_analysis: Option<CustomAnalysis>,
+    changing_view: bool,
+    view_revealed_at: Option<Instant>,
+    pending_start: Option<f64>,
     can_resume: bool,
     position: f64,
     playing: bool,
     selection: Option<(f64, f64)>,
-    detail_height: f32,
     message: String,
-    ensure_selection_visible: bool,
-    reset_scroll: bool,
+    scroll_rows: ScrollRows,
     first_frame: Option<Instant>,
 }
 
+struct ClipExport {
+    source: PathBuf,
+    region: (f64, f64),
+    destination: PathBuf,
+}
+
+#[derive(Clone, PartialEq)]
+struct ClipRequest {
+    source: PathBuf,
+    region: (f64, f64),
+}
+
 impl Browser {
-    fn new(ctx: &egui::Context, folder: Option<PathBuf>) -> Self {
+    fn new(ctx: &egui::Context, workspace: Workspace, folder: Option<PathBuf>) -> Self {
         chrome::setup(ctx);
+        chrome::apply_theme(ctx, workspace.theme);
         let mut player = PlayerEngine::new();
-        player.set_gain_db(-12.);
-        player.set_loop_preview(true);
+        player.set_gain_db(workspace.transport.gain);
+        player.set_loop_preview(workspace.transport.looping);
+        let output_notice = player
+            .set_device(&workspace.transport.output_device)
+            .err()
+            .map(|error| error.to_string());
         let mut browser = Self {
-            library: Library::from_index(BrowserLibrary {
-                rows: vec![],
-                roots: vec![],
-                peaks_dir: PathBuf::new(),
-            }),
+            library: Library::from_index(BrowserLibrary::default()),
             loading: None,
+            scanned: None,
+            notice: output_notice,
+            edits: Edits::new(ctx),
             chosen: None,
+            selected_ids: BTreeSet::new(),
             visible: vec![],
-            query: String::new(),
-            folder: None,
+            workspace,
             expanded: BTreeSet::new(),
-            favorites: false,
-            sort: (Column::Created, true),
-            bpm: (None, None),
-            bpm_draft: Default::default(),
+            folder_to_reveal: None,
+            search_job: Worker::new(ctx, "Could not search the library.", |query| {
+                matching_samples(&query)
+                    .map(|ids| (query, ids))
+                    .map_err(|error| error.to_string())
+            }),
+            displayed_query: None,
+            drag_job: Worker::new(ctx, "Could not prepare the clip.", |clip: ClipRequest| {
+                render_drag_clip(&clip.source, clip.region.0, clip.region.1)
+                    .map_err(|error| error.to_string())
+            }),
+            clip_request: None,
+            drag_clip: None,
+            export_job: Worker::new(ctx, "Could not save the clip.", |clip: ClipExport| {
+                save_clip(
+                    &clip.source,
+                    clip.region.0,
+                    clip.region.1,
+                    &clip.destination,
+                )
+                .map_err(|error| error.to_string())
+            }),
+            omnibox: Omnibox::new(ctx),
             media: Media::new(ctx),
-            preview: None,
+            wave: None,
+            audio_duration: None,
             player,
-            transport: Transport {
-                gain: -12.,
-                auto: false,
-                looping: true,
-                snap: Snap::Eighth,
-            },
-            queued_play: false,
+            settings: None,
+            save_preferences: settings::save_worker(ctx),
+            tag_manager: None,
+            tag_picker: None,
+            remove_folder: None,
+            remove_sample: None,
+            inspector: Inspector::new(ctx),
+            sample_menu: SampleMenu::default(),
+            analysis: Analysis::new(ctx),
+            custom_analysis: None,
+            changing_view: false,
+            view_revealed_at: None,
+            pending_start: None,
             can_resume: false,
             position: 0.,
             playing: false,
             selection: None,
-            detail_height: 258.,
             message: String::new(),
-            ensure_selection_visible: false,
-            reset_scroll: false,
+            scroll_rows: ScrollRows::Keep,
             first_frame: std::env::var_os("SIFT_POC_PROFILE").map(|_| Instant::now()),
         };
         browser.load_library(ctx, folder);
@@ -131,19 +265,28 @@ impl Browser {
     }
 
     fn load_library(&mut self, ctx: &egui::Context, folder: Option<PathBuf>) {
+        if self.loading.is_some() {
+            return;
+        }
         let (sender, receiver) = mpsc::channel();
         let ctx = ctx.clone();
         let profile = std::env::var_os("SIFT_POC_PROFILE").is_some();
+        self.scanned = folder.as_ref().map(|_| 0);
+        self.notice = None;
         std::thread::spawn(move || {
             let start = Instant::now();
-            let result = folder.map_or_else(
-                || {
-                    read_library()
-                        .map(Library::from_index)
-                        .map_err(|error| error.to_string())
-                },
-                |folder| Ok(Library::from_folder(folder)),
-            );
+            let result = (|| {
+                if let Some(folder) = folder {
+                    add_library_folder(&folder, |progress| {
+                        if !progress.done {
+                            let _ = sender.send(LibraryEvent::Scanned(progress.scanned));
+                            ctx.request_repaint();
+                        }
+                    })?;
+                }
+                read_library().map(Library::from_index)
+            })()
+            .map_err(|error| error.to_string());
             if profile && let Ok(library) = &result {
                 eprintln!(
                     "library: {} samples in {:.1} ms",
@@ -151,65 +294,290 @@ impl Browser {
                     start.elapsed().as_secs_f64() * 1000.
                 );
             }
-            let _ = sender.send(result);
+            let _ = sender.send(LibraryEvent::Loaded(result));
             ctx.request_repaint();
         });
         self.loading = Some(receiver);
-        self.message = "Opening library…".into();
     }
 
-    fn set_library(&mut self, library: Library) {
-        self.clear_selection();
-        self.media.reset();
-        self.expanded = library.roots.iter().cloned().collect();
-        self.library = library;
-        self.folder = None;
-        self.favorites = false;
-        self.bpm = (None, None);
-        self.bpm_draft = Default::default();
-        self.query.clear();
-        self.message.clear();
-        self.refresh();
-    }
-
-    fn refresh(&mut self) {
-        self.visible = self.library.sorted_matches(
-            &self.query,
-            self.folder.as_deref(),
-            self.favorites,
-            self.bpm,
-            self.sort.0,
-            self.sort.1,
-        );
-        self.reset_scroll = true;
-        if self
-            .chosen
-            .is_none_or(|selected| !self.visible.contains(&selected))
+    fn choose_library_folder(&mut self, ctx: &egui::Context) {
+        if self.loading.is_none()
+            && let Some(folder) = rfd::FileDialog::new().pick_folder()
         {
-            if let Some(first) = self.visible.first().copied() {
-                self.select(first, false);
-            } else {
-                self.clear_selection();
+            self.load_library(ctx, Some(folder));
+        }
+    }
+
+    fn show_settings(&mut self, ctx: &egui::Context) {
+        let Some(settings) = &mut self.settings else {
+            return;
+        };
+        let previous_density = self.workspace.row_density;
+        let result = settings.show(
+            ctx,
+            &mut self.workspace,
+            &mut self.player,
+            &mut self.save_preferences,
+            (
+                self.library
+                    .samples
+                    .iter()
+                    .filter(|sample| sample.row.missing != 0)
+                    .count(),
+                self.library.samples.len(),
+            ),
+        );
+        if self.workspace.row_density != previous_density
+            && let Err(error) = self.workspace.save()
+        {
+            self.notice = Some(format!("Could not save sample row height: {error}"));
+        }
+        if result.device_changed {
+            self.media.cancel_play();
+            self.pending_start = None;
+            self.playing = false;
+            self.can_resume = false;
+        }
+        if let Some(action) = result.maintenance
+            && let Err(error) = self.analysis.maintain(action)
+        {
+            self.notice = Some(error);
+        }
+        if result.cache_changed {
+            self.drag_job.cancel();
+            self.clip_request = None;
+            self.drag_clip = None;
+        }
+        if result.close {
+            self.settings = None;
+        }
+    }
+
+    fn show_tag_manager(&mut self, ctx: &egui::Context) {
+        let Some(manager) = &mut self.tag_manager else {
+            return;
+        };
+        let refreshed = manager.receive(&mut self.workspace.filters);
+        match manager.show(ctx) {
+            ManagerAction::Keep => {}
+            ManagerAction::Close => self.tag_manager = None,
+            ManagerAction::Filter(path) => {
+                self.workspace.filters.set_tag(path, false);
+                self.tag_manager = None;
+                self.refresh();
+            }
+        }
+        if refreshed {
+            self.inspector.invalidate();
+            self.load_library(ctx, None);
+        }
+    }
+
+    fn fade_workspace(&mut self, ui: &Ui, region: Rect) {
+        let colors = chrome::palette(ui.ctx());
+        let Some(started) = self.view_revealed_at else {
+            return;
+        };
+        let t = (started.elapsed().as_secs_f32() / 0.14).clamp(0., 1.);
+        if t < 1. {
+            ui.painter()
+                .rect_filled(region, 0., colors.results.gamma_multiply(0.26 * (1. - t)));
+            ui.ctx().request_repaint();
+        } else {
+            self.view_revealed_at = None;
+        }
+    }
+
+    fn first_launch(&mut self, ui: &mut Ui, region: Rect) {
+        let colors = chrome::palette(ui.ctx());
+        let x = region.center().x - 164.;
+        let y = region.center().y - 66.;
+        let p = ui.painter();
+        chrome::icon(
+            p,
+            pos2(x + 10., y + 11.),
+            Icon::FolderOpen,
+            colors.accent,
+            false,
+        );
+        chrome::heading(
+            p,
+            pos2(x, y + 39.),
+            Align2::LEFT_CENTER,
+            "Add a sample folder",
+            20.,
+            colors.text,
+        );
+        chrome::text(
+            p,
+            pos2(x, y + 64.),
+            Align2::LEFT_CENTER,
+            "Browse and listen to the audio files in your folders.",
+            14.,
+            colors.muted,
+        );
+        if let Some(notice) = &self.notice {
+            let rect = Rect::from_min_size(pos2(x, y + 127.), vec2(328., 32.));
+            chrome::fitted_text(p, rect, notice, false, 12., colors.muted);
+        }
+        if let Some(scanned) = self.scanned {
+            chrome::text(
+                p,
+                pos2(x, y + 103.),
+                Align2::LEFT_CENTER,
+                &format!("Scanning folders ({scanned} files found)"),
+                13.,
+                colors.muted,
+            );
+        } else if self.loading.is_some() {
+            chrome::text(
+                p,
+                pos2(x, y + 103.),
+                Align2::LEFT_CENTER,
+                "Opening library…",
+                13.,
+                colors.muted,
+            );
+        } else {
+            let add = ChromeButton {
+                style: ButtonStyle::Primary,
+                ..ChromeButton::labeled("Choose a folder…", None)
+            };
+            if add
+                .show(
+                    ui,
+                    Rect::from_min_size(pos2(x, y + 86.), vec2(131., CONTROL_HEIGHT)),
+                    "choose first folder",
+                )
+                .clicked()
+            {
+                self.choose_library_folder(ui.ctx());
             }
         }
     }
 
+    fn set_library(&mut self, library: Library) {
+        let roots_changed = self.library.roots != library.roots;
+        let retained = self.chosen.and_then(|index| {
+            let old = &self.library.samples[index];
+            let next = library.sample_index(old.row.id)?;
+            let sample = &library.samples[next];
+            (old.path == sample.path
+                && old.row.missing == sample.row.missing
+                && old.row.availability == sample.row.availability)
+                .then_some(next)
+        });
+        if retained.is_none() {
+            self.clear_selection();
+        } else {
+            self.chosen = retained;
+        }
+        self.media.reset_waveforms();
+        self.visible.retain_mut(|index| {
+            if let Some(mapped) = library.sample_index(self.library.samples[*index].row.id) {
+                *index = mapped;
+                true
+            } else {
+                false
+            }
+        });
+        self.expanded.retain(|path| library.folder(path).is_some());
+        self.expanded.extend(
+            library
+                .roots
+                .iter()
+                .filter(|path| !self.library.roots.contains(path))
+                .cloned(),
+        );
+        self.library = library;
+        self.inspector.invalidate();
+        if let Some(path) = self.workspace.folder.clone() {
+            if self.library.folder(&path).is_some() {
+                self.expand_folder_ancestors(&path);
+            } else {
+                self.workspace.folder = None;
+                self.folder_to_reveal = None;
+            }
+        }
+        self.refresh();
+        if roots_changed && let Err(error) = self.analysis.watch_roots() {
+            self.notice = Some(error);
+        }
+    }
+
+    fn refresh(&mut self) {
+        let query = self.workspace.filters.query(
+            &self.workspace.search,
+            self.workspace.folder.as_deref(),
+            self.workspace.favorites,
+            self.workspace.sort,
+        );
+        if let Err(error) = self.search_job.send(query) {
+            self.notice = Some(error);
+        }
+    }
+
     fn clear_selection(&mut self) {
+        self.media.clear_selection();
         self.player.stop();
         self.chosen = None;
-        self.preview = None;
+        self.wave = None;
+        self.audio_duration = None;
         self.position = 0.;
         self.selection = None;
-        self.queued_play = false;
+        self.pending_start = None;
         self.can_resume = false;
         self.playing = false;
     }
 
     fn select(&mut self, index: usize, play: bool) {
-        if self.chosen == Some(index) {
-            if play {
-                self.play_toggle();
+        self.selected_ids = BTreeSet::from([self.library.samples[index].row.id]);
+        self.focus_sample(index, play);
+    }
+
+    fn select_row(&mut self, index: usize, modifiers: egui::Modifiers) {
+        let id = self.library.samples[index].row.id;
+        if modifiers.command {
+            if !self.selected_ids.remove(&id) {
+                self.selected_ids.insert(id);
             }
+        } else if modifiers.shift
+            && let Some(from) = self
+                .visible
+                .iter()
+                .position(|row| Some(*row) == self.chosen)
+            && let Some(to) = self.visible.iter().position(|row| *row == index)
+        {
+            self.selected_ids.extend(
+                self.visible[from.min(to)..=from.max(to)]
+                    .iter()
+                    .map(|&row| self.library.samples[row].row.id),
+            );
+        } else {
+            self.selected_ids = BTreeSet::from([id]);
+            if self.chosen == Some(index) {
+                self.start(self.selection.map_or(0., |r| r.0));
+                return;
+            }
+        }
+        self.focus_sample(index, self.workspace.transport.auto);
+    }
+
+    fn sample_targets(&self, index: usize) -> impl Iterator<Item = &library::Sample> {
+        let use_selection = self
+            .selected_ids
+            .contains(&self.library.samples[index].row.id);
+        let visible = self.visible.iter().copied();
+        let hidden_target = (!self.visible.contains(&index)).then_some(index);
+        visible.chain(hidden_target).filter_map(move |row| {
+            let sample = &self.library.samples[row];
+            (row == index || use_selection && self.selected_ids.contains(&sample.row.id))
+                .then_some(sample)
+        })
+    }
+
+    fn focus_sample(&mut self, index: usize, play: bool) {
+        if self.chosen == Some(index) {
             return;
         }
         self.clear_selection();
@@ -219,61 +587,78 @@ impl Browser {
             self.message = "Sample file is unavailable".into();
             return;
         }
-        self.queued_play = play;
-        self.message = "Loading waveform…".into();
-        self.media.load(index, sample, &self.library.peaks_dir);
+        self.load_selected_waveform(index);
+        if let Some(row) = self.visible.iter().position(|visible| *visible == index) {
+            let nearby = self.visible[row.saturating_sub(2)..(row + 3).min(self.visible.len())]
+                .iter()
+                .filter(|visible| **visible != index)
+                .map(|visible| &self.library.samples[*visible]);
+            self.media.warm_nearby(nearby, &self.library.peaks_dir);
+        }
+        if play {
+            self.start(0.);
+        }
+    }
+
+    fn load_selected_waveform(&mut self, index: usize) {
+        match self
+            .media
+            .load_wave(&self.library.samples[index], &self.library.peaks_dir)
+        {
+            Ok(Some(wave)) => {
+                self.wave = Some(wave);
+                self.message.clear();
+            }
+            Ok(None) if self.wave.is_none() => self.message = "Loading waveform…".into(),
+            Ok(None) => {}
+            Err(error) => self.message = error,
+        }
     }
 
     fn duration(&self) -> f64 {
-        self.preview
-            .as_ref()
-            .map(|preview| preview.pcm.duration_ms())
+        self.audio_duration
+            .or_else(|| self.wave.as_ref().map(|wave| wave.duration))
             .or_else(|| {
                 self.chosen
                     .and_then(|i| self.library.samples[i].row.duration_ms)
+                    .map(|ms| ms / 1000.)
             })
             .unwrap_or_default()
-            / 1000.
     }
 
     fn start(&mut self, position: f64) {
         let Some(index) = self.chosen else {
             return;
         };
-        let Some(preview) = &self.preview else {
-            self.queued_play = true;
-            return;
-        };
         let sample = &self.library.samples[index];
-        let position = position.clamp(0., self.duration().max(0.));
-        let sample_type = SamplePlayType::from_str_opt(sample.row.sample_type.as_deref());
-        let result = preview_audio(
-            &mut self.player,
-            &sample.path,
-            &preview.pcm,
-            position,
-            sample_type,
-            self.selection,
-        );
+        if sample.row.missing != 0 || sample.row.availability != "local" {
+            self.notice = Some("Sample audio is unavailable.".into());
+            return;
+        }
+        self.media.cancel_play();
+        self.pending_start = None;
+        self.player.stop();
+        self.playing = false;
+        self.can_resume = false;
+        self.notice = None;
+        let result = PreviewAudio::request(&mut self.player, sample.path.clone())
+            .map_err(|error| error.to_string())
+            .and_then(|audio| self.media.prepare_play(audio));
         match result {
-            Ok(()) => {
-                self.position = position;
-                self.can_resume = true;
-                self.playing = true;
-            }
-            Err(error) => {
-                self.message = error.to_string();
-            }
+            Ok(()) => self.pending_start = Some(position),
+            Err(error) => self.notice = Some(error),
         }
     }
 
     fn play_toggle(&mut self) {
-        if self.playing {
+        if self.pending_start.take().is_some() {
+            self.media.cancel_play();
+        } else if self.playing {
             self.player.pause();
             self.playing = false;
         } else if self.can_resume && self.position < self.duration() - 0.001 {
             if let Err(error) = self.player.resume() {
-                self.message = error.to_string();
+                self.notice = Some(error.to_string());
             } else {
                 self.playing = true;
             }
@@ -288,69 +673,303 @@ impl Browser {
     }
 
     fn favorite(&mut self, i: usize) {
-        let row = &mut self.library.samples[i].row;
-        row.favorite = i32::from(row.favorite == 0);
-        if self.favorites {
-            self.refresh();
+        let row = &self.library.samples[i].row;
+        self.edit_samples(
+            vec![i64::from(row.id)],
+            SampleEdit::Favorite(row.favorite == 0),
+        );
+    }
+
+    fn edit_samples(&mut self, ids: Vec<i64>, edit: SampleEdit) {
+        if let Err(error) = self.edits.send(Edit::Apply(ids, edit)) {
+            self.notice = Some(error);
         }
     }
 
-    fn handle_keys(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx();
-        let search = ui.scope_id().with("search samples");
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
-            ctx.memory_mut(|mem| mem.request_focus(search));
+    fn sample_command(
+        &mut self,
+        ctx: &egui::Context,
+        index: usize,
+        command: Command,
+        single: bool,
+    ) {
+        let row = &self.library.samples[index].row;
+        let targets = || {
+            self.sample_targets(index)
+                .filter(move |sample| !single || sample.row.id == row.id)
+        };
+        let ids = || targets().map(|sample| i64::from(sample.row.id)).collect();
+        let local_ids = || {
+            targets()
+                .filter(|sample| sample.row.missing == 0 && sample.row.availability == "local")
+                .map(|sample| i64::from(sample.row.id))
+                .collect::<Vec<_>>()
+        };
+        match command {
+            Command::Open | Command::Reveal if row.missing == 0 => {
+                self.notice = sample_menu::open_path(
+                    std::path::Path::new(&row.path),
+                    matches!(command, Command::Reveal),
+                )
+                .err()
+                .map(|error| error.to_string());
+            }
+            Command::Open | Command::Reveal => {}
+            Command::CopyPath => ctx.copy_text(
+                targets()
+                    .map(|sample| sample.row.path.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Command::CopyFilename => ctx.copy_text(
+                targets()
+                    .map(|sample| sample.row.filename.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Command::Favorite => self.edit_samples(ids(), SampleEdit::Favorite(row.favorite == 0)),
+            Command::Tags => {
+                self.tag_picker = Some(TagPicker::open(ctx, targets()));
+            }
+            Command::Edit(edit) => self.edit_samples(ids(), edit),
+            Command::Reanalyze => self.notice = self.analysis.reanalyze(local_ids(), None).err(),
+            Command::CustomAnalysis => {
+                let ids = local_ids();
+                if !ids.is_empty() {
+                    self.custom_analysis = Some(CustomAnalysis::open(ids));
+                }
+            }
+            Command::RemoveMissing => self.remove_sample = Some(i64::from(row.id)),
+            Command::SetBpm | Command::SetKey => self.sample_menu.start_quick_edit(row, command),
+            Command::CycleType => self.edit_samples(
+                ids(),
+                SampleEdit::Type(match row.sample_type.as_deref() {
+                    Some("loop") => Some("one-shot".into()),
+                    Some("one-shot") => None,
+                    _ => Some("loop".into()),
+                }),
+            ),
+            Command::Similar => {
+                self.workspace
+                    .filters
+                    .similar(row.bpm, row.key_name.as_deref());
+                self.refresh();
+            }
+            Command::Parent => {
+                self.reveal_folder(ctx, PathBuf::from(&row.parent_path));
+                self.workspace.filters = search::Filters::default();
+                self.workspace.search.clear();
+                self.workspace.favorites = false;
+                self.select(index, false);
+                self.scroll_rows = ScrollRows::RevealSelection;
+                self.refresh();
+            }
         }
-        if ctx.memory(|mem| {
-            mem.has_focus(search) || mem.has_focus(ui.scope_id().with("preview gain"))
-        }) || egui::Popup::is_any_open(ctx)
-        {
+    }
+
+    fn modal_open(&self) -> bool {
+        self.settings.is_some()
+            || self.tag_manager.is_some()
+            || self.tag_picker.is_some()
+            || self.remove_folder.is_some()
+            || self.remove_sample.is_some()
+            || self.custom_analysis.is_some()
+    }
+
+    fn library_keys_blocked(&self, ui: &Ui) -> bool {
+        ui.memory(|mem| {
+            mem.has_focus(Omnibox::input_id(ui))
+                || mem.has_focus(ui.scope_id().with("preview gain"))
+        }) || self.omnibox.blocks_library_keys()
+            || self.sample_menu.quick_is_open()
+            || egui::Popup::is_any_open(ui.ctx())
+    }
+
+    fn hover_preview_held(&self, ui: &Ui) -> bool {
+        !self.modal_open()
+            && !self.library_keys_blocked(ui)
+            && self
+                .workspace
+                .hover_preview
+                .as_ref()
+                .is_some_and(|key| ui.input(|input| key.held(input)))
+    }
+
+    fn handle_keys(&mut self, ui: &mut Ui) {
+        if self.modal_open() || self.hover_preview_held(ui) {
             return;
         }
-        let (up, down, enter, space, esc) = ctx.input(|i| {
+        let ctx = ui.ctx();
+        let search = Omnibox::input_id(ui);
+        let search_focused = ctx.memory(|memory| memory.has_focus(search));
+        let search_command = ctx.input_mut(|input| {
+            input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
+                || !search_focused
+                    && input.modifiers.is_none()
+                    && input.consume_key(egui::Modifiers::NONE, egui::Key::Slash)
+        });
+        if search_command {
+            self.omnibox.focus_search(ui);
+        }
+        if self.library_keys_blocked(ui) {
+            return;
+        }
+        if let Some(index) = self.chosen
+            && let Some(command) = sample_menu::shortcut(ui)
+        {
+            self.sample_command(ctx, index, command, false);
+            return;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            self.selected_ids = self
+                .visible
+                .iter()
+                .map(|&i| self.library.samples[i].row.id)
+                .collect();
+            return;
+        }
+        let history = ctx.input_mut(|input| {
+            if input.consume_key(
+                egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+                egui::Key::Z,
+            ) {
+                Some(true)
+            } else {
+                input
+                    .consume_key(egui::Modifiers::COMMAND, egui::Key::Z)
+                    .then_some(false)
+            }
+        });
+        if let Some(redo) = history {
+            if let Err(error) = self.edits.send(Edit::History { redo }) {
+                self.notice = Some(error);
+            }
+            return;
+        }
+        let (up, down, restart, toggle, esc) = ctx.input_mut(|i| {
+            let modifiers = i.modifiers;
+            let (restart, toggle) = take_preview_keys(i);
             (
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Space),
+                i.consume_key(modifiers, egui::Key::ArrowUp),
+                i.consume_key(modifiers, egui::Key::ArrowDown),
+                restart,
+                toggle,
                 i.key_pressed(egui::Key::Escape),
             )
         });
         if (up || down) && !self.visible.is_empty() {
-            let current = self
-                .visible
-                .iter()
-                .position(|i| Some(*i) == self.chosen)
-                .unwrap_or_default();
-            let row = if up {
-                current.saturating_sub(1)
+            ctx.memory_mut(|mem| mem.move_focus(egui::FocusDirection::None));
+            let current = self.visible.iter().position(|i| Some(*i) == self.chosen);
+            let row = current.map_or(0, |row| {
+                if up {
+                    row.saturating_sub(1)
+                } else {
+                    (row + 1).min(self.visible.len() - 1)
+                }
+            });
+            let modifiers = ctx.input(|input| input.modifiers);
+            if modifiers.shift {
+                self.select_row(self.visible[row], modifiers);
             } else {
-                (current + 1).min(self.visible.len() - 1)
-            };
-            self.select(self.visible[row], self.transport.auto);
-            self.ensure_selection_visible = true;
+                self.select(self.visible[row], self.workspace.transport.auto);
+            }
+            self.scroll_rows = ScrollRows::RevealSelection;
         }
-        if enter {
+        if restart {
             self.start(self.selection.map_or(0., |r| r.0));
         }
-        if space {
+        if toggle {
             self.play_toggle();
         }
         if esc {
-            self.selection = None;
-            self.player.set_region(None);
+            self.set_region(None);
+        }
+        if ctx.input(|input| input.key_pressed(egui::Key::Z)) {
+            self.snap_region();
+        }
+    }
+
+    fn set_region(&mut self, region: Option<(f64, f64)>) {
+        self.media.cancel_snap();
+        self.selection = region;
+        self.player.set_region(region);
+    }
+
+    fn snap_region(&mut self) {
+        if let (Some(index), Some(region)) = (self.chosen, self.selection)
+            && let Err(error) = self
+                .media
+                .snap_region(self.library.samples[index].path.clone(), region)
+        {
+            self.notice = Some(error);
+        }
+    }
+
+    fn save_clip(&mut self) {
+        let (Some(index), Some(region)) = (self.chosen, self.selection) else {
+            return;
+        };
+        if self.export_job.is_pending() {
+            return;
+        }
+        let sample = &self.library.samples[index];
+        let stem = sample
+            .path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Sample");
+        let Some(destination) = rfd::FileDialog::new()
+            .set_file_name(format!("{stem} clip.wav"))
+            .add_filter("WAV audio", &["wav"])
+            .save_file()
+        else {
+            return;
+        };
+        match self.export_job.send(ClipExport {
+            source: sample.path.clone(),
+            region,
+            destination,
+        }) {
+            Ok(()) => self.notice = Some("Saving clip…".into()),
+            Err(error) => self.notice = Some(error),
+        }
+    }
+
+    fn prepare_drag_clip(&mut self, dragging: bool) {
+        if !file_drag::supported() {
+            return;
+        }
+        let next = self
+            .selection
+            .zip(self.chosen)
+            .map(|(region, index)| ClipRequest {
+                source: self.library.samples[index].path.clone(),
+                region,
+            });
+        if self.clip_request != next {
+            self.drag_job.cancel();
+            self.clip_request = None;
+            self.drag_clip = None;
+            if !dragging && let Some(request) = next {
+                match self.drag_job.send(request.clone()) {
+                    Ok(()) => self.clip_request = Some(request),
+                    Err(error) => self.notice = Some(error),
+                }
+            }
+        }
+    }
+
+    fn drag_files(&mut self, frame: &eframe::Frame, paths: Vec<PathBuf>) {
+        if let Err(error) = file_drag::start(frame, paths) {
+            self.notice = Some(error);
         }
     }
 
     fn paint_sidebar(&mut self, ui: &mut Ui, region: Rect) {
-        ui.painter().rect_filled(region, 0., chrome::SIDE);
-        ui.painter().vline(
-            region.right() - 0.5,
-            region.y_range(),
-            Stroke::new(1., chrome::DIVIDER),
-        );
+        let colors = chrome::palette(ui.ctx());
+        ui.painter().rect_filled(region, 0., colors.side);
         let all = ChromeButton {
-            selected: self.folder.is_none(),
+            selected: self.workspace.folder.is_none(),
             ..ChromeButton::labeled("All samples", Some(Icon::List))
         };
         if all
@@ -361,26 +980,26 @@ impl Browser {
             )
             .clicked()
         {
-            self.folder = None;
+            self.workspace.folder = None;
             self.refresh();
         }
         let divider = |ui: &Ui, y| {
             ui.painter().hline(
                 region.left() + 17.0..=region.right() - 17.0,
                 y,
-                Stroke::new(1., chrome::HAIRLINE),
+                Stroke::new(1., colors.hairline),
             )
         };
         divider(ui, region.top() + 59.);
-        chrome::text(
+        chrome::heading(
             ui.painter(),
             region.min + vec2(18., 90.),
             Align2::LEFT_CENTER,
             "Folders",
             12.,
-            chrome::SECONDARY,
+            colors.secondary,
         );
-        if ChromeButton::icon("Open folder", Icon::Plus)
+        if ChromeButton::icon("Add library", Icon::Plus)
             .show(
                 ui,
                 Rect::from_center_size(
@@ -390,87 +1009,159 @@ impl Browser {
                 "open folder",
             )
             .clicked()
-            && let Some(folder) = rfd::FileDialog::new().pick_folder()
         {
-            self.load_library(ui.ctx(), Some(folder));
+            self.choose_library_folder(ui.ctx());
         }
 
-        let footer = region.bottom() - 58.;
+        let tools_top = region.bottom() - 80.;
+        let footer = tools_top - 55.;
         divider(ui, footer);
+        divider(ui, tools_top);
+        let tool_row = |offset| {
+            Rect::from_min_size(
+                pos2(region.left() + 9., tools_top + 8. + offset),
+                vec2(region.width() - 18., CONTROL_HEIGHT),
+            )
+        };
+        if ChromeButton::labeled("Manage tags", Some(Icon::Tag))
+            .show(ui, tool_row(0.), "manage tags")
+            .clicked()
+        {
+            self.tag_manager = Some(TagManager::open(ui.ctx()));
+        }
+        if ChromeButton::labeled("Settings", Some(Icon::Gear))
+            .show(ui, tool_row(CONTROL_HEIGHT), "sidebar settings")
+            .clicked()
+        {
+            self.settings = Some(Settings::open(ui.ctx(), &self.player));
+        }
+        let activity = self.analysis.status();
+        if self.scanned.is_some() || activity.is_some() {
+            let (left, fraction) = if self.scanned.is_some() {
+                ui.ctx().request_repaint();
+                (
+                    ui.input(|input| (input.time * 0.75).rem_euclid(1.0)) as f32 * 0.72,
+                    0.28,
+                )
+            } else {
+                let progress = activity.as_ref().map_or(0., |(_, _, fraction)| *fraction);
+                (
+                    0.,
+                    ui.ctx().animate_value_with_time(
+                        ui.scope_id().with("analysis progress"),
+                        progress,
+                        0.18,
+                    ),
+                )
+            };
+            let track = Rect::from_min_size(
+                pos2(region.left() + 17., tools_top - 5.),
+                vec2(region.width() - 34., 2.),
+            );
+            let segment = track.width() * fraction;
+            let x = track.left() + left * track.width();
+            ui.painter().rect_filled(track, 1., colors.divider);
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(x, track.top()), vec2(segment, track.height())),
+                1.,
+                colors.accent,
+            );
+        }
         chrome::icon(
             ui.painter(),
             pos2(region.left() + 24., footer + 25.),
             Icon::Activity,
-            chrome::SECONDARY,
+            colors.secondary,
             false,
         );
         chrome::text(
             ui.painter(),
             pos2(region.left() + 41., footer + 19.),
             Align2::LEFT_CENTER,
-            if self.loading.is_some() {
+            if self.scanned.is_some() {
+                "Scanning folders…"
+            } else if self.loading.is_some() {
                 "Opening library…"
+            } else if let Some((title, _, _)) = &activity {
+                title
             } else {
                 "Library indexed"
             },
             12.5,
-            chrome::SECONDARY,
+            colors.secondary,
         );
         chrome::text(
             ui.painter(),
             pos2(region.left() + 41., footer + 35.),
             Align2::LEFT_CENTER,
-            &format!("{} samples", self.library.samples.len()),
+            &self.scanned.map_or_else(
+                || {
+                    activity.as_ref().map_or_else(
+                        || format!("{} samples", self.library.samples.len()),
+                        |(_, status, _)| status.clone(),
+                    )
+                },
+                |count| format!("{count} files scanned"),
+            ),
             11.,
-            chrome::DIM,
+            colors.dim,
         );
         let tree = Rect::from_min_max(
             region.min + vec2(8., 108.),
             pos2(region.right() - 8., footer - 6.),
         );
+        let reveal = self.folder_to_reveal.take();
         let mut choices = Vec::new();
         for root in &self.library.roots {
             self.folder_rows(root, 0, &mut choices);
         }
+        let reveal = reveal
+            .filter(|path| self.workspace.folder.as_ref() == Some(path))
+            .and_then(|path| choices.iter().position(|(choice, _)| **choice == path));
         let mut toggle = None;
         let mut select = None;
+        let mut action = None;
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(tree).id_salt("folder tree"),
             |ui| {
                 ui.set_clip_rect(tree);
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .max_height(tree.height())
-                    .show_rows(ui, 31., choices.len(), |ui, range| {
+                chrome::vertical_rows(ui, "folders", tree.height(), CONTROL_HEIGHT, reveal)
+                    .show_rows(ui, CONTROL_HEIGHT, choices.len(), |ui, range| {
                         for (path, depth) in &choices[range] {
-                            let (_, row) = ui.allocate_space(vec2(tree.width() - 8., 31.));
-                            let offset = 13.0 + *depth as f32 * 10.;
-                            let open = self.expanded.contains(*path);
-                            let selected = self.folder.as_ref() == Some(path);
-                            let caption = library::label(path);
-                            let button = ChromeButton {
-                                selected,
-                                ..ChromeButton::labeled(&caption, Some(Icon::Folder))
+                            let (_, row) = ui.allocate_space(vec2(tree.width(), CONTROL_HEIGHT));
+                            let open = self
+                                .library
+                                .children
+                                .contains_key(path.as_path())
+                                .then(|| self.expanded.contains(*path));
+                            let selected = self.workspace.folder.as_ref() == Some(path);
+                            let Some(folder) = self.library.folder(path) else {
+                                continue;
                             };
-                            let control = Rect::from_min_max(row.min + vec2(offset, 0.), row.max);
-                            if button.show(ui, control, ("folder", path)).clicked() {
-                                select = Some((*path).clone());
-                            }
-                            if self.library.children.contains_key(path.as_path())
-                                && ChromeButton::icon(
-                                    if open { "Collapse" } else { "Expand" },
-                                    if open { Icon::Down } else { Icon::Chevron },
-                                )
-                                .show(
-                                    ui,
-                                    Rect::from_center_size(
-                                        pos2(row.left() + offset - 3., row.center().y),
-                                        vec2(16., 21.),
-                                    ),
-                                    ("expand", path),
-                                )
-                                .clicked()
+                            let (label, caret) = chrome::folder_row(
+                                ui,
+                                row,
+                                ui.scope_id().with(("folder", path)),
+                                &folder.name,
+                                *depth,
+                                open,
+                                (selected, folder.favorite),
+                            );
+                            let context_anchor = caret
+                                .clone()
+                                .map_or_else(|| label.clone(), |caret| label.clone().union(caret));
+                            if let Some(selected_action) =
+                                folder_menu::show(&context_anchor, folder, open)
                             {
+                                action = Some((folder.clone(), selected_action));
+                            }
+                            if label.clicked() {
+                                select = Some((*path).clone());
+                                if open == Some(false) || selected && open == Some(true) {
+                                    toggle = Some((*path).clone());
+                                }
+                            }
+                            if caret.is_some_and(|caret| caret.clicked()) {
                                 toggle = Some((*path).clone());
                             }
                         }
@@ -478,13 +1169,65 @@ impl Browser {
             },
         );
         if let Some(path) = toggle {
-            if !self.expanded.remove(&path) {
-                self.expanded.insert(path);
-            }
+            let deep = ui.input(|input| input.modifiers.alt);
+            let open = !self.expanded.contains(&path);
+            self.expand_folder(path, open, deep);
         }
         if let Some(path) = select {
-            self.folder = Some(path);
+            self.workspace.folder = Some(path);
             self.refresh();
+        }
+        if let Some((folder, action)) = action {
+            match action {
+                folder_menu::Action::Reveal => {
+                    self.notice = sample_menu::open_path(std::path::Path::new(&folder.path), true)
+                        .err()
+                        .map(|error| error.to_string())
+                }
+                folder_menu::Action::CopyPath => ui.ctx().copy_text(folder.path),
+                folder_menu::Action::CopyName => ui.ctx().copy_text(folder.name),
+                folder_menu::Action::Expand { open, nested } => {
+                    self.expand_folder(PathBuf::from(folder.path), open, nested)
+                }
+                folder_menu::Action::Edit(edit) => {
+                    self.notice = self.analysis.edit_folder(edit).err()
+                }
+                folder_menu::Action::RemoveRoot => self.remove_folder = Some(folder),
+            }
+        }
+    }
+
+    fn reveal_folder(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.expand_folder_ancestors(&path);
+        self.folder_to_reveal = Some(path.clone());
+        self.workspace.folder = Some(path);
+        ctx.request_repaint();
+    }
+
+    fn expand_folder_ancestors(&mut self, path: &std::path::Path) {
+        self.expanded.extend(
+            path.ancestors()
+                .skip(1)
+                .filter(|parent| self.library.children.contains_key(*parent))
+                .map(std::path::Path::to_owned),
+        );
+    }
+
+    fn expand_folder(&mut self, path: PathBuf, open: bool, nested: bool) {
+        if open && nested {
+            self.expanded.extend(
+                self.library
+                    .children
+                    .keys()
+                    .filter(|child| child.starts_with(&path))
+                    .cloned(),
+            );
+        } else if open {
+            self.expanded.insert(path);
+        } else if nested {
+            self.expanded.retain(|child| !child.starts_with(&path));
+        } else {
+            self.expanded.remove(&path);
         }
     }
 
@@ -505,151 +1248,136 @@ impl Browser {
     }
 
     fn paint_toolbar(&mut self, ui: &mut Ui, region: Rect) {
+        let colors = chrome::palette(ui.ctx());
         let p = ui.painter();
-        p.rect_filled(region, 0., chrome::TOOLBAR);
+        p.rect_filled(region, 0., colors.toolbar);
         p.hline(
             region.x_range(),
             region.top() + 53.5,
-            Stroke::new(1., chrome::DIVIDER),
+            Stroke::new(1., colors.divider),
         );
         p.hline(
             region.x_range(),
             region.bottom() - 0.5,
-            Stroke::new(1., chrome::DIVIDER),
+            Stroke::new(1., colors.divider),
         );
-        let bar_y = region.top() + 12.;
+        let bar_y = region.top() + 11.;
         let left = region.left() + 12.;
         let right = region.right() - 12.;
-        let rect = |x, w| Rect::from_min_size(pos2(x, bar_y), vec2(w, 32.));
-        let scope = self
-            .folder
-            .as_deref()
-            .map_or_else(|| "All samples".into(), library::label);
-        let scope_rect = rect(left, 138.);
-        let scope_button = ChromeButton {
-            boxed: true,
-            ..ChromeButton::labeled(&scope, Some(Icon::Folder))
-        };
-        let scope_button = scope_button.show(ui, scope_rect, "folder scope");
-        chrome::icon(
-            ui.painter(),
-            pos2(scope_rect.right() - 14., scope_rect.center().y),
-            Icon::Down,
-            chrome::DIM,
-            false,
+        let rect = |x, w| Rect::from_min_size(pos2(x, bar_y), vec2(w, CONTROL_HEIGHT));
+        let scope = self.workspace.folder.as_deref().map_or_else(
+            || "All samples".into(),
+            |path| self.library.scope_label(path),
         );
+        let compact = region.width() < 560.;
+        let scope_width = (chrome::value_galley(p, &scope, 13., colors.text).size().x
+            + if compact { 35. } else { 55. })
+        .clamp(
+            if compact { 105. } else { 139. },
+            if compact { 146. } else { 215. },
+        );
+        let scope_rect = rect(left, scope_width);
+        let scope_button = ChromeButton {
+            style: ButtonStyle::Field,
+            trailing: Some(Icon::Down),
+            ..ChromeButton::labeled(&scope, (!compact).then_some(Icon::Folder))
+        };
+        let scope_button = scope_button
+            .show(ui, scope_rect, "folder scope")
+            .on_hover_text(
+                self.workspace
+                    .folder
+                    .as_ref()
+                    .map_or_else(|| scope.to_owned(), |path| path.display().to_string()),
+            );
         let mut new_scope = None;
-        egui::Popup::menu(&scope_button).show(|ui| {
+        egui::Popup::menu(&scope_button).show_animated(|ui| {
             if ui.button("All samples").clicked() {
                 new_scope = Some(None);
                 ui.close();
             }
-            for root in &self.library.roots {
-                if ui.button(library::label(root)).clicked() {
-                    new_scope = Some(Some(root.clone()));
-                    ui.close();
-                }
-            }
+            egui::ScrollArea::vertical().max_height(350.).show_rows(
+                ui,
+                CONTROL_HEIGHT,
+                self.library.folders.len(),
+                |ui, range| {
+                    for folder in &self.library.folders[range] {
+                        let (_, row) = ui.allocate_space(vec2(238., CONTROL_HEIGHT));
+                        let path = std::path::Path::new(&folder.path);
+                        let button = ChromeButton {
+                            selected: self.workspace.folder.as_deref() == Some(path),
+                            ..ChromeButton::labeled(&folder.name, Some(Icon::Folder))
+                        };
+                        let indent = folder.depth.min(6) as f32 * 12.;
+                        if button
+                            .show(
+                                ui,
+                                Rect::from_min_max(row.min + vec2(indent, 0.), row.max),
+                                &folder.path,
+                            )
+                            .on_hover_text(&folder.path)
+                            .clicked()
+                        {
+                            new_scope = Some(Some(path.to_owned()));
+                            ui.close();
+                        }
+                    }
+                },
+            );
         });
         if let Some(scope) = new_scope {
-            self.folder = scope;
-            self.refresh();
-        }
-        let search = rect(left + 146., right - left - 146. - 134.);
-        let search_id = ui.scope_id().with("search samples");
-        let focused = ui.ctx().memory(|mem| mem.has_focus(search_id));
-        let hovering = ui.rect_contains_pointer(search);
-        ui.painter().rect_filled(
-            search,
-            8.,
-            if focused {
-                chrome::DIVIDER
-            } else if hovering {
-                chrome::PREVIEW
+            if let Some(path) = scope {
+                self.reveal_folder(ui.ctx(), path);
             } else {
-                chrome::WELL
-            },
-        );
-        ui.painter().rect_stroke(
-            search,
-            8.,
-            Stroke::new(1., chrome::DIVIDER),
-            egui::StrokeKind::Inside,
-        );
-        chrome::icon(
-            ui.painter(),
-            search.left_center() + vec2(14., 0.),
-            Icon::Search,
-            chrome::DIM,
-            false,
-        );
-        let edit = Rect::from_min_max(search.min + vec2(28., 1.), search.max - vec2(7., 1.));
-        let response = ui.put(
-            edit,
-            egui::TextEdit::singleline(&mut self.query)
-                .id(search_id)
-                .hint_text("Search samples")
-                .desired_width(edit.width())
-                .font(egui::FontId::proportional(13.5))
-                .frame(egui::Frame::NONE)
-                .align(Align2::LEFT_CENTER)
-                .margin(egui::Margin::ZERO),
-        );
-        if response.changed() {
+                self.workspace.folder = None;
+                self.folder_to_reveal = None;
+            }
             self.refresh();
         }
-        let filter = ChromeButton {
-            boxed: true,
-            selected: self.bpm != (None, None),
-            ..ChromeButton::labeled("Filters", Some(Icon::Filters))
+        let filter_width = if self.workspace.filters.count() == 0 {
+            86.
+        } else {
+            102.
         };
-        let filter_button = filter.show(ui, rect(right - 126., 86.), "filters");
-        let mut apply = false;
-        egui::Popup::menu(&filter_button).show(|ui| {
-            ui.set_min_width(170.);
-            ui.style_mut().spacing.item_spacing = vec2(7., 6.);
-            ui.label("BPM range");
-            ui.horizontal(|ui| {
-                for (value, label) in self.bpm_draft.iter_mut().zip(["Minimum", "Maximum"]) {
-                    ui.add(
-                        egui::TextEdit::singleline(value)
-                            .hint_text(label)
-                            .desired_width(74.),
-                    );
-                }
-            });
-            if ui.button("Apply").clicked() {
-                apply = true;
-                ui.close();
-            }
-            if ui.button("Clear").clicked() {
-                self.bpm_draft = Default::default();
-                apply = true;
-                ui.close();
-            }
-        });
-        if apply {
-            self.bpm = (
-                self.bpm_draft[0].parse().ok(),
-                self.bpm_draft[1].parse().ok(),
-            );
+        let favorites_left = right - CONTROL_HEIGHT;
+        let filters_left = favorites_left - CONTROL_GAP - filter_width;
+        let search_left = scope_rect.right() + CONTROL_GAP;
+        let search = rect(search_left, filters_left - CONTROL_GAP - search_left);
+        let scope = self.workspace.folder.as_deref();
+        if self.omnibox.show(
+            ui,
+            (search, rect(filters_left, filter_width)),
+            compact,
+            (
+                &mut self.workspace.search,
+                &mut self.workspace.filters,
+                &mut self.workspace.recent_searches,
+            ),
+            (&self.library, scope, self.workspace.favorites),
+        ) {
             self.refresh();
         }
         let favorites = ChromeButton {
-            boxed: true,
-            selected: self.favorites,
+            style: ButtonStyle::Field,
+            selected: self.workspace.favorites,
             ..ChromeButton::icon("Favorites only", Icon::Star)
         };
         if favorites
-            .show(ui, rect(right - 32., 32.), "favorites")
+            .show(ui, rect(favorites_left, CONTROL_HEIGHT), "favorites")
             .clicked()
         {
-            self.favorites = !self.favorites;
+            self.workspace.favorites = !self.workspace.favorites;
             self.refresh();
         }
 
-        let status = if self.loading.is_some() {
+        let status = if let Some(notice) = &self.notice {
+            notice.clone()
+        } else if let Some(scanned) = self.scanned {
+            format!("Scanning folders ({scanned} files found)")
+        } else if self.loading.is_some() {
             "Opening library…".into()
+        } else if compact && let Some((title, activity, _)) = self.analysis.status() {
+            format!("{title} ({activity})")
         } else if self.library.samples.is_empty() && !self.message.is_empty() {
             "Open a folder to browse samples".into()
         } else {
@@ -658,21 +1386,43 @@ impl Browser {
                 count => format!("{count} samples"),
             }
         };
-        chrome::text(
+        let caption =
+            Rect::from_min_max(pos2(left, region.top() + 54.), pos2(right, region.bottom()));
+        let mut status_bounds = caption;
+        if compact && let Some(label) = self.omnibox.compact_preview(&self.workspace.filters) {
+            let width = ChromeButton::labeled(&label, None)
+                .label_width(ui.painter())
+                .min(caption.width() / 2.);
+            let preview = Rect::from_center_size(
+                caption.right_center() - vec2(width / 2., 0.),
+                vec2(width, 22.),
+            );
+            ui.painter().rect_filled(preview, 5., colors.active);
+            chrome::fitted_text(
+                ui.painter(),
+                preview.shrink2(vec2(8., 0.)),
+                &label,
+                false,
+                12.,
+                colors.text,
+            );
+            status_bounds.max.x = preview.left() - CONTROL_GAP;
+        }
+        chrome::fitted_text(
             ui.painter(),
-            pos2(left, region.bottom() - 14.),
-            Align2::LEFT_CENTER,
+            status_bounds,
             &status,
+            false,
             12.,
-            chrome::DIM,
+            colors.muted,
         );
     }
 
     fn handle_preview(
         &mut self,
+        ctx: &egui::Context,
         action: Option<Action>,
         gesture: waveform::Gesture,
-        beat: Option<f64>,
     ) {
         match action {
             Some(Action::Play) => self.play_toggle(),
@@ -683,66 +1433,227 @@ impl Browser {
                 }
             }
             Some(Action::Gain(gain)) => {
-                self.transport.gain = gain;
+                self.workspace.transport.gain = gain;
                 self.player.set_gain_db(gain);
             }
             Some(Action::Loop) => {
-                self.transport.looping = !self.transport.looping;
-                self.player.set_loop_preview(self.transport.looping);
+                self.workspace.transport.looping = !self.workspace.transport.looping;
+                self.player
+                    .set_loop_preview(self.workspace.transport.looping);
             }
-            Some(Action::Auto) => self.transport.auto = !self.transport.auto,
-            Some(Action::Snap(snap)) => self.transport.snap = snap,
+            Some(Action::Auto) => self.workspace.transport.auto = !self.workspace.transport.auto,
+            Some(Action::Snap(snap)) => {
+                self.workspace.transport.snap = snap;
+                if snap == Snap::ZeroCrossing {
+                    self.snap_region();
+                }
+            }
+            Some(Action::Menu(command)) => {
+                if let Some(index) = self.chosen {
+                    self.sample_command(ctx, index, command, true);
+                }
+            }
+            Some(Action::Region(region)) => self.set_region(region),
+            Some(Action::SaveClip) => self.save_clip(),
             None => {}
         }
         if let Some(position) = gesture.seek {
-            self.selection = None;
-            self.player.set_region(None);
-            if self.playing {
+            self.set_region(None);
+            if self.pending_start.is_some() {
+                self.pending_start = Some(position);
+            } else if self.playing {
                 self.player.seek(position);
             } else {
-                self.position = position;
-                self.can_resume = false;
+                self.start(position);
             }
-        } else if let Some((a, b)) = gesture.drag {
-            let snap = |v: f64| {
-                beat.map_or(v, |step| (v / step).round() * step)
-                    .clamp(0., self.duration())
-            };
-            let (start, end) = (snap(a), snap(b));
-            self.selection = (end - start > 0.001).then_some((start, end));
-            self.player.set_region(self.selection);
+        } else if let Some((start, end)) = gesture.drag {
+            self.set_region((end - start > 0.001).then_some((start, end)));
+            if gesture.released
+                && !gesture.free_time
+                && self.workspace.transport.snap == Snap::ZeroCrossing
+            {
+                self.snap_region();
+            }
         }
     }
 }
 
 impl eframe::App for Browser {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(result) = self
-            .loading
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.loading = None;
+    fn on_exit(&mut self) {
+        if let Err(error) = self.workspace.save() {
+            eprintln!("Could not save Sift's workspace: {error}");
+        }
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Some(result) = self.drag_job.poll() {
             match result {
-                Ok(library) => self.set_library(library),
-                Err(error) => self.message = error,
+                Ok(path) => self.drag_clip = Some(path),
+                Err(error) => self.notice = Some(error),
             }
         }
-        if let Some((index, result)) = self.media.poll()
-            && self.chosen == Some(index)
-        {
-            match result {
-                Ok(preview) => {
-                    self.preview = Some(preview);
-                    self.message.clear();
-                    if std::mem::take(&mut self.queued_play) {
-                        self.start(0.);
+        if let Some(Err(error)) = self.save_preferences.poll() {
+            self.notice = Some(error);
+        }
+        match self.analysis.poll(ctx) {
+            Ok(Some(rows)) if !rows.is_empty() => {
+                for row in rows {
+                    if let Some(index) = self.library.patch_metadata(row) {
+                        let sample = &self.library.samples[index];
+                        self.media.invalidate_waveform(index, sample.row.id);
+                        if self.chosen == Some(index) {
+                            self.inspector.invalidate();
+                            if sample.row.missing == 0 && sample.row.availability == "local" {
+                                self.load_selected_waveform(index);
+                            }
+                        }
+                    }
+                }
+                self.refresh();
+            }
+            Err(error) => self.notice = Some(error),
+            _ => {}
+        }
+        if self.loading.is_none() && self.analysis.take_reload() {
+            self.load_library(ctx, None);
+        }
+        let indexed = self.analysis.take_indexed();
+        if indexed > 0 {
+            self.notice = Some(format!(
+                "Added {indexed} new {}",
+                if indexed == 1 { "sample" } else { "samples" }
+            ));
+        }
+        if let Some(result) = self.export_job.poll() {
+            self.notice = result.err();
+        }
+        self.inspector.poll();
+        let mut edited = false;
+        for edit in self.edits.replies.try_iter() {
+            let applies_tags = self
+                .tag_picker
+                .as_ref()
+                .is_some_and(|picker| picker.pending == Some(edit.ticket));
+            match edit.result {
+                Ok(samples) => {
+                    if applies_tags {
+                        self.tag_picker = None;
+                    }
+                    for sample in samples {
+                        self.inspector.patch(&sample);
+                        edited |= self.library.patch_metadata(sample).is_some();
                     }
                 }
                 Err(error) => {
-                    self.message = error;
-                    self.queued_play = false;
+                    if let Some(picker) = &mut self.tag_picker
+                        && applies_tags
+                    {
+                        picker.pending = None;
+                        picker.error = Some(error);
+                    } else {
+                        self.notice = Some(error);
+                    }
                 }
+            }
+        }
+        if edited {
+            self.refresh();
+        }
+        if std::mem::take(&mut self.changing_view) {
+            self.workspace.view = self.workspace.view.other();
+            if workspace::animate_resize(frame, ctx, self.workspace.window_size()) {
+                self.workspace.apply_limits(ctx);
+                self.view_revealed_at = Some(Instant::now());
+            } else {
+                self.workspace.restore_window(ctx);
+            }
+        }
+        let mut loaded = None;
+        if let Some(receiver) = &self.loading {
+            loop {
+                match receiver.try_recv() {
+                    Ok(LibraryEvent::Scanned(count)) => self.scanned = Some(count),
+                    Ok(LibraryEvent::Loaded(result)) => {
+                        loaded = Some(result);
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        loaded = Some(Err("Could not open the library.".into()));
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                }
+            }
+        }
+        if let Some(result) = loaded {
+            self.loading = None;
+            self.scanned = None;
+            match result {
+                Ok(library) => self.set_library(library),
+                Err(error) => self.notice = Some(error),
+            }
+        }
+        if let Some(result) = self.search_job.poll() {
+            match result {
+                Ok((query, ids)) => {
+                    if self.displayed_query.as_ref() != Some(&query) {
+                        let matches = ids.iter().copied().collect::<BTreeSet<_>>();
+                        self.selected_ids.retain(|id| matches.contains(id));
+                    }
+                    self.visible = ids
+                        .iter()
+                        .filter_map(|&id| self.library.sample_index(id))
+                        .collect();
+                    if self.displayed_query.as_ref() != Some(&query)
+                        && self.scroll_rows == ScrollRows::Keep
+                    {
+                        self.scroll_rows = ScrollRows::Reset;
+                    }
+                    self.displayed_query = Some(query);
+                    if self.chosen.is_none()
+                        && let Some(first) = self.visible.first().copied()
+                    {
+                        self.select(first, false);
+                    }
+                }
+                Err(error) => self.notice = Some(error),
+            }
+        }
+        self.media.poll_thumbnails();
+        if let Some(result) = self.media.poll_snap() {
+            match result {
+                Ok(region) => self.set_region(Some(region)),
+                Err(error) => self.notice = Some(error),
+            }
+        }
+        if let Some(result) = self.media.poll_wave() {
+            match result {
+                Ok(wave) => {
+                    self.wave = Some(wave);
+                    self.message.clear();
+                }
+                Err(error) => self.message = error,
+            }
+        }
+        if let Some(result) = self.media.poll_play()
+            && let Some(start) = self.pending_start.take()
+            && let Some(index) = self.chosen
+        {
+            let sample_type = SamplePlayType::from_str_opt(
+                self.library.samples[index].row.sample_type.as_deref(),
+            );
+            match result.and_then(|audio| {
+                self.audio_duration = audio.duration.or(self.audio_duration);
+                audio
+                    .install(&mut self.player, start, sample_type, self.selection)
+                    .map_err(|error| error.to_string())
+            }) {
+                Ok(()) => {
+                    self.position = start;
+                    self.can_resume = true;
+                    self.playing = true;
+                }
+                Err(error) => self.notice = Some(error),
             }
         }
         if self.playing {
@@ -756,6 +1667,7 @@ impl eframe::App for Browser {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let colors = chrome::palette(ui.ctx());
         if let Some(start) = self.first_frame.take() {
             eprintln!(
                 "first frame: {:.1} ms",
@@ -770,22 +1682,127 @@ impl eframe::App for Browser {
             }
         }
         let view = ui.max_rect();
+        frame.set_traffic_lights_position(ui.ctx(), egui::Rangef::new(0., 44.), 15.);
+        let mode = self.workspace.view;
+        if !ui.input(|input| input.viewport().maximized.unwrap_or(false)) {
+            self.workspace.record_size(view.size());
+        }
         let title = Rect::from_min_size(view.min, vec2(view.width(), 44.));
-        ui.painter().rect_filled(title, 0., chrome::TITLE);
+        ui.painter().rect_filled(title, 0., colors.title);
         ui.painter().hline(
             title.x_range(),
             title.bottom() - 0.5,
-            Stroke::new(1., chrome::DIVIDER),
+            Stroke::new(1., colors.divider),
         );
-        chrome::text(
+        chrome::heading(
             ui.painter(),
             title.min + vec2(if cfg!(target_os = "macos") { 87. } else { 14. }, 22.),
             Align2::LEFT_CENTER,
             "Sift",
             14.,
-            chrome::TEXT,
+            colors.text,
         );
-        let title_drag = Rect::from_min_max(title.min + vec2(78., 0.), title.max);
+        let (mode_label, mode_icon) = match mode {
+            View::Full => ("Compact view", Icon::CompactView),
+            View::Compact => ("Full view", Icon::ExpandView),
+        };
+        let mode_button = ChromeButton::labeled(mode_label, Some(mode_icon));
+        let width = mode_button.label_width(ui.painter());
+        let switch = Rect::from_center_size(
+            title.right_center() - vec2(42. + width / 2., 0.),
+            vec2(width, 26.),
+        );
+        let inspector_button =
+            Rect::from_center_size(title.right_center() - vec2(21., 0.), vec2(26., 26.));
+        if (ChromeButton {
+            selected: self.workspace.inspector_open,
+            ..ChromeButton::icon(
+                if self.workspace.inspector_open {
+                    "Hide sample details"
+                } else {
+                    "Show sample details"
+                },
+                Icon::Inspector,
+            )
+        })
+        .show(ui, inspector_button, "sample inspector")
+        .clicked()
+        {
+            self.workspace.inspector_open = !self.workspace.inspector_open;
+        }
+        if mode_button.show(ui, switch, "switch view").clicked() {
+            if workspace::wants_motion() {
+                self.changing_view = true;
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::MinInnerSize(
+                        View::Compact.limits().0,
+                    ));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::MaxInnerSize(View::Full.limits().1));
+            } else {
+                self.workspace.view = mode.other();
+                self.workspace.restore_window(ui.ctx());
+            }
+            ui.ctx().request_repaint();
+        }
+        if self.settings.is_none()
+            && self.tag_manager.is_none()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
+        {
+            self.settings = Some(Settings::open(ui.ctx(), &self.player));
+        }
+        let drag_right = if mode == View::Compact || self.library.roots.is_empty() {
+            let menu = Rect::from_center_size(switch.left_center() - vec2(17., 0.), vec2(26., 26.));
+            let response =
+                ChromeButton::icon("Library actions", Icon::More).show(ui, menu, "library actions");
+            let mut add = false;
+            let mut open_settings = false;
+            let mut manage_tags = false;
+            egui::Popup::menu(&response).show_animated(|ui| {
+                let (_, row) = ui.allocate_space(vec2(150., CONTROL_HEIGHT));
+                if ChromeButton::labeled("Add library…", Some(Icon::FolderOpen))
+                    .show(ui, row, "add library")
+                    .clicked()
+                {
+                    add = true;
+                    ui.close();
+                }
+                let (_, row) = ui.allocate_space(vec2(150., CONTROL_HEIGHT));
+                if ChromeButton::labeled("Settings", Some(Icon::Gear))
+                    .show(ui, row, "compact settings")
+                    .clicked()
+                {
+                    open_settings = true;
+                    ui.close();
+                }
+                if !self.library.roots.is_empty() {
+                    let (_, row) = ui.allocate_space(vec2(150., CONTROL_HEIGHT));
+                    if ChromeButton::labeled("Manage tags", Some(Icon::Tag))
+                        .show(ui, row, "compact tags")
+                        .clicked()
+                    {
+                        manage_tags = true;
+                        ui.close();
+                    }
+                }
+            });
+            if add {
+                self.choose_library_folder(ui.ctx());
+            }
+            if open_settings {
+                self.settings = Some(Settings::open(ui.ctx(), &self.player));
+            }
+            if manage_tags {
+                self.tag_manager = Some(TagManager::open(ui.ctx()));
+            }
+            menu.left()
+        } else {
+            switch.left()
+        };
+        let title_drag =
+            Rect::from_min_max(title.min + vec2(78., 0.), pos2(drag_right, title.bottom()));
         let response = ui.interact(
             title_drag,
             ui.scope_id().with("title bar"),
@@ -794,7 +1811,7 @@ impl eframe::App for Browser {
         if response.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
-        if response.double_clicked() {
+        if mode == View::Full && response.double_clicked() {
             let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
@@ -802,74 +1819,365 @@ impl eframe::App for Browser {
         ui.painter().rect_filled(
             Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
             0.,
-            chrome::RESULTS,
+            colors.results,
         );
-        self.paint_sidebar(
-            ui,
-            Rect::from_min_max(
-                pos2(view.left(), title.bottom()),
-                pos2(view.left() + 212., view.bottom()),
-            ),
-        );
-        let left = view.left() + 212.;
-        let top = title.bottom() + 82.;
+        if self.library.roots.is_empty() {
+            self.first_launch(
+                ui,
+                Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
+            );
+            self.fade_workspace(
+                ui,
+                Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
+            );
+            self.show_overlays(ui, view);
+            return;
+        }
+        let right = if self.workspace.inspector_open {
+            let selected = self.chosen.map(|i| &self.library.samples[i].row);
+            self.inspector.select(selected.map(|row| i64::from(row.id)));
+            let left = if mode == View::Compact {
+                view.left()
+            } else {
+                view.right() - 258.
+            };
+            if let Some(edit) = self.inspector.show(
+                ui,
+                Rect::from_min_max(pos2(left, title.bottom()), view.max),
+                selected.is_some_and(|row| row.favorite != 0),
+                selected.map(|row| {
+                    self.library
+                        .scope_label(std::path::Path::new(&row.parent_path))
+                }),
+                &mut self.workspace.round_bpm,
+            ) && let Some(row) = selected
+            {
+                self.edit_samples(vec![i64::from(row.id)], edit);
+            }
+            if mode == View::Compact {
+                self.fade_workspace(ui, Rect::from_min_max(pos2(left, title.bottom()), view.max));
+                self.show_overlays(ui, view);
+                return;
+            }
+            left
+        } else {
+            self.inspector.select(None);
+            view.right()
+        };
+        let left = if mode == View::Full && view.width() >= 900. {
+            let (left, resizing) = sidebar_edge(
+                ui,
+                Rect::from_min_max(
+                    pos2(view.left(), title.bottom()),
+                    pos2(right, view.bottom()),
+                ),
+                &mut self.workspace.sidebar_width,
+            );
+            self.paint_sidebar(
+                ui,
+                Rect::from_min_max(pos2(view.left(), title.bottom()), pos2(left, view.bottom())),
+            );
+            ui.painter().vline(
+                left - 0.5,
+                title.bottom()..=view.bottom(),
+                Stroke::new(1., if resizing { colors.dim } else { colors.divider }),
+            );
+            left
+        } else {
+            view.left()
+        };
+        let top = title.bottom() + 90.;
         self.paint_toolbar(
             ui,
-            Rect::from_min_max(pos2(left, title.bottom()), pos2(view.right(), top)),
+            Rect::from_min_max(pos2(left, title.bottom()), pos2(right, top)),
         );
         self.handle_keys(ui);
-        let detail_y = view.bottom() - self.detail_height.min((view.height() - 235.).max(142.));
+        let detail_y = view.bottom()
+            - self
+                .workspace
+                .waveform_height
+                .min((view.height() - 235.).max(142.));
         let duration = self.duration();
         let table = Table {
             library: &self.library,
             matches: &self.visible,
             selected: self.chosen,
-            sort: self.sort,
+            selected_ids: &self.selected_ids,
+            sort: self.workspace.sort,
             position: if duration > 0. {
                 self.position / duration
             } else {
                 0.
             },
             playing: self.playing,
-            ensure_selection_visible: std::mem::take(&mut self.ensure_selection_visible),
-            reset_scroll: std::mem::take(&mut self.reset_scroll),
+            hover_preview: self.hover_preview_held(ui),
+            scroll_rows: std::mem::take(&mut self.scroll_rows),
+            compact: mode == View::Compact,
+            spectral: self.workspace.transport.colored_waveforms,
+            filters: &self.workspace.filters,
+            density: self.workspace.row_density,
+            search: self
+                .displayed_query
+                .as_ref()
+                .and_then(|query| query.text.as_deref())
+                .unwrap_or_default(),
         };
         match table.show(
             ui,
-            Rect::from_min_max(pos2(left, top), pos2(view.right(), detail_y)),
+            Rect::from_min_max(pos2(left, top), pos2(right, detail_y)),
             &mut self.media,
+            &mut self.sample_menu,
+            &mut self.workspace.round_bpm,
+            &mut self.workspace.columns,
         ) {
             Some(TableAction::Sort(column)) => {
-                self.sort = (column, column == self.sort.0 && !self.sort.1);
+                self.workspace.sort = (
+                    column,
+                    column == self.workspace.sort.0 && !self.workspace.sort.1,
+                );
                 self.refresh();
             }
-            Some(TableAction::Select(index)) => self.select(index, self.transport.auto),
+            Some(TableAction::Select(index, modifiers)) => self.select_row(index, modifiers),
+            Some(TableAction::HoverPreview(index)) => self.focus_sample(index, true),
+            Some(TableAction::Context(index)) => {
+                if !self
+                    .selected_ids
+                    .contains(&self.library.samples[index].row.id)
+                {
+                    self.select(index, false);
+                }
+            }
+            Some(TableAction::Play(index)) if self.chosen == Some(index) => self.play_toggle(),
             Some(TableAction::Play(index)) => self.select(index, true),
+            Some(TableAction::Drag(index)) => {
+                if !self
+                    .selected_ids
+                    .contains(&self.library.samples[index].row.id)
+                {
+                    self.select(index, false);
+                }
+                let paths = self
+                    .sample_targets(index)
+                    .filter(|sample| sample.row.missing == 0 && sample.row.availability == "local")
+                    .map(|sample| sample.path.clone())
+                    .collect();
+                self.drag_files(frame, paths);
+            }
             Some(TableAction::Favorite(index)) => self.favorite(index),
+            Some(TableAction::Menu(index, command)) => {
+                self.sample_command(ui.ctx(), index, command, false)
+            }
             None => {}
         }
         let selected = self.chosen.map(|i| &self.library.samples[i].row);
-        let beat = self.transport.snap.secs(selected.and_then(|row| row.bpm));
+        let grid = self
+            .workspace
+            .transport
+            .snap
+            .grid(selected.and_then(|row| row.bpm));
         let detail = Detail {
-            filename: selected.map_or("", |row| row.filename.as_str()),
-            favorite: selected.is_some_and(|row| row.favorite != 0),
+            sample: selected,
             playing: self.playing,
-            transport: &self.transport,
+            transport: &self.workspace.transport,
             display: Display {
-                wave: self.preview.as_ref().map(|p| &p.wave),
+                wave: self.wave.as_deref(),
                 duration: self.duration(),
                 position: self.position,
                 selection: self.selection,
-                beat,
+                clip_ready: self.drag_clip.is_some()
+                    && self.clip_request.as_ref().is_some_and(|request| {
+                        self.selection == Some(request.region)
+                            && self.chosen.is_some_and(|index| {
+                                self.library.samples[index].path == request.source
+                            })
+                    }),
+                grid,
                 message: &self.message,
+                mono: self.workspace.transport.summed_mono,
+                spectral: self.workspace.transport.colored_waveforms,
             },
         };
-        let (action, gesture, resize) =
-            detail.show(ui, Rect::from_min_max(pos2(left, detail_y), view.max));
-        if resize != 0. {
-            self.detail_height =
-                (self.detail_height - resize).clamp(142., (view.height() - 235.).max(142.));
+        let (action, gesture, resize) = detail.show(
+            ui,
+            Rect::from_min_max(pos2(left, detail_y), pos2(right, view.bottom())),
+            &mut self.sample_menu,
+            &mut self.workspace.round_bpm,
+        );
+        if let Some(index) = self.chosen
+            && let Some(edit) = self.sample_menu.show_quick_edit(
+                ui,
+                Rect::from_min_size(pos2(left + 48., top + 32.), vec2(1., 1.)),
+                &self.library.samples[index].row,
+                &mut self.workspace.round_bpm,
+            )
+        {
+            self.sample_command(ui.ctx(), index, Command::Edit(edit), false);
         }
-        self.handle_preview(action, gesture, beat);
+        if resize != 0. {
+            self.workspace.waveform_height = (self.workspace.waveform_height - resize)
+                .clamp(142., (view.height() - 235.).max(142.));
+        }
+        if gesture.drag_clip
+            && let Some(path) = self.drag_clip.clone()
+        {
+            self.drag_files(frame, vec![path]);
+        }
+        self.handle_preview(ui.ctx(), action, gesture);
+        self.prepare_drag_clip(ui.input(|input| input.pointer.primary_down()));
+        self.fade_workspace(
+            ui,
+            Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
+        );
+        self.show_overlays(ui, view);
+    }
+}
+
+impl Browser {
+    fn show_overlays(&mut self, ui: &mut Ui, region: Rect) {
+        self.show_settings(ui.ctx());
+        self.show_tag_manager(ui.ctx());
+        if self
+            .tag_picker
+            .as_mut()
+            .is_some_and(|picker| picker.show(ui.ctx(), &mut self.edits))
+        {
+            self.tag_picker = None;
+        }
+        if let Some(folder) = &self.remove_folder {
+            let (close, remove) = folder_menu::confirm_removal(ui.ctx(), folder);
+            if remove {
+                self.notice = self
+                    .analysis
+                    .edit_folder(FolderEdit::Remove(folder.root_id))
+                    .err();
+            }
+            if close || remove {
+                self.remove_folder = None;
+            }
+        }
+        if let Some(id) = self.remove_sample {
+            if let Some(sample) = i32::try_from(id)
+                .ok()
+                .and_then(|id| self.library.sample_index(id))
+                .map(|index| &self.library.samples[index])
+                .filter(|sample| sample.row.missing != 0)
+            {
+                let (close, remove) = chrome::confirm(
+                    ui.ctx(),
+                    "Remove missing sample?",
+                    &format!(
+                        "Remove {} from your library along with its tags and favorite status?",
+                        sample.row.filename
+                    ),
+                    "Remove sample",
+                );
+                if remove {
+                    self.notice = self
+                        .analysis
+                        .maintain(Maintenance::PurgeMissing(Some(id)))
+                        .err();
+                }
+                if close || remove {
+                    self.remove_sample = None;
+                }
+            } else {
+                self.remove_sample = None;
+            }
+        }
+        if let Err(error) = self.analysis.show_new_files(ui, region) {
+            self.notice = Some(error);
+        }
+        if let Some(dialog) = &mut self.custom_analysis {
+            let (close, run) = dialog.show(ui.ctx());
+            if run && let Some(dialog) = self.custom_analysis.take() {
+                self.notice = dialog.run(&self.analysis).err();
+            } else if close {
+                self.custom_analysis = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_drag_resizes_within_the_available_width() {
+        let ctx = egui::Context::default();
+        let mut width = workspace::SIDEBAR_DEFAULT_WIDTH;
+        let mut frame = |available, events| {
+            let mut edge = 0.;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let region = Rect::from_min_size(pos2(0., 0.), vec2(available, 600.));
+                    edge = sidebar_edge(ui, region, &mut width).0;
+                },
+            );
+            output.textures_delta.clear();
+            edge
+        };
+        let pointer = |x, pressed| egui::Event::PointerButton {
+            pos: pos2(x, 100.),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let movement = |x| egui::Event::PointerMoved(pos2(x, 100.));
+        assert_eq!(frame(1000., vec![]), 212.);
+        assert_eq!(
+            frame(1000., vec![movement(210.), pointer(210., true)]),
+            212.
+        );
+        assert_eq!(frame(1000., vec![movement(390.)]), 392.);
+        assert_eq!(frame(1000., vec![movement(620.)]), SIDEBAR_MAX_WIDTH);
+        assert_eq!(frame(1000., vec![movement(120.)]), SIDEBAR_MIN_WIDTH);
+        assert_eq!(
+            frame(1000., vec![movement(350.), pointer(350., false)]),
+            352.
+        );
+        assert_eq!(frame(642., vec![]), 242.);
+        assert_eq!(frame(1000., vec![]), 352.);
+    }
+
+    #[test]
+    fn preview_keys_do_not_click_the_focused_sample_row() {
+        let ctx = egui::Context::default();
+        let row_id = egui::Id::unique("focused sample row");
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (_, rect) = ui.allocate_space(vec2(180., 35.));
+            ui.interact(rect, row_id, egui::Sense::click())
+                .request_focus();
+        });
+        frame.textures_delta.clear();
+
+        for (key, expected) in [
+            (egui::Key::Space, (false, true)),
+            (egui::Key::Enter, (true, false)),
+        ] {
+            let mut frame = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                },
+                |ui| {
+                    assert!(ui.memory(|memory| memory.has_focus(row_id)));
+                    assert_eq!(ui.input_mut(take_preview_keys), expected);
+                    let (_, rect) = ui.allocate_space(vec2(180., 35.));
+                    assert!(!ui.interact(rect, row_id, egui::Sense::click()).clicked());
+                },
+            );
+            frame.textures_delta.clear();
+        }
     }
 }

@@ -13,7 +13,7 @@ import { TagPill } from "../ui/TagPill";
 import { RowPlayIcon, RowSpliceIcon, RowStarIcon } from "./RowIcons";
 import { RowWaveform } from "./RowWaveform";
 
-const EM_DASH = "—";
+const MISSING_VALUE = "-";
 
 function highlight(name: string, query: string): ReactNode {
   const ranges = highlightRanges(name, query);
@@ -111,13 +111,13 @@ export const SampleRowView = memo(function SampleRowView({
               {highlight(base, highlightText)}
               {ext ? <span className="name-ext">{ext}</span> : null}
             </span>
-            {narrow ? <small>{[sample.parent_path.split(/[\\/]/).at(-1), sample.bpm != null ? `${String(Math.round(sample.bpm))} BPM` : null, sample.key_name].filter(Boolean).join(" · ")}</small> : null}
+            {narrow ? <small>{[sample.parent_path.split(/[\\/]/).at(-1), sample.bpm != null ? `${String(Math.round(sample.bpm))} BPM` : null, sample.key_name].filter(Boolean).join(", ")}</small> : null}
             </span>
           </div>
         );
       }
       case "duration":
-        return <div key={column} className="col mono-cell" data-col={column}>{sample.duration_ms == null ? EM_DASH : formatTime(sample.duration_ms / 1000)}</div>;
+        return <div key={column} className="col mono-cell" data-col={column}>{sample.duration_ms == null ? MISSING_VALUE : formatTime(sample.duration_ms / 1000)}</div>;
       case "folder":
         return <div key={column} className="col" data-col={column} title={sample.parent_path}>{sample.parent_path.split(/[\\/]/).at(-1)}</div>;
       case "source":
@@ -136,7 +136,7 @@ export const SampleRowView = memo(function SampleRowView({
         return (
           <div key={column} className="col mono-cell" data-col={column}>
             {sample.bpm == null ? (
-              EM_DASH
+              MISSING_VALUE
             ) : (
               <>
                 {Math.round(sample.bpm)}
@@ -149,7 +149,7 @@ export const SampleRowView = memo(function SampleRowView({
         return (
           <div key={column} className="col mono-cell" data-col={column}>
             {sample.key_name == null ? (
-              EM_DASH
+              MISSING_VALUE
             ) : (
               <>
                 {sample.key_name}
@@ -161,13 +161,13 @@ export const SampleRowView = memo(function SampleRowView({
       case "date_added":
         return (
           <div key={column} className="col mono-cell" data-col={column}>
-            {formatShortDate(sample.date_added_ms) ?? EM_DASH}
+            {formatShortDate(sample.date_added_ms) ?? MISSING_VALUE}
           </div>
         );
       case "date_created":
         return (
           <div key={column} className="col mono-cell" data-col={column}>
-            {formatShortDate(sample.date_created_ms) ?? EM_DASH}
+            {formatShortDate(sample.date_created_ms) ?? MISSING_VALUE}
           </div>
         );
       case "wave":

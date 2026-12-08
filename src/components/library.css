@@ -292,7 +292,6 @@
 .omni-editor-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 0; }
 .omni-editor-header h2 { font-size: 14px; margin: 0; }
 .omni-editor-body { display: grid; gap: 9px; padding: 10px; }
-.omni-editor-footer { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--color-divider); margin: 0 10px; padding: 7px 0 10px; }
 .omni-editor-hint { display: flex; flex-wrap: wrap; gap: 7px; color: var(--color-text-muted); margin: 0 10px 7px; font-size: 11px; }
 .omni-bpm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .omni-bpm-fields label { display: grid; gap: 4px; color: var(--color-text-secondary); }
@@ -1186,9 +1185,6 @@ body.col-reordering * {
   color: var(--color-text-selected);
 }
 
-.selection-sep {
-  color: var(--color-count-selected);
-}
 
 .selection-meta {
   font-size: 11px;

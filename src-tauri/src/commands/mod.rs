@@ -11,13 +11,12 @@ use crate::audio::player::{OutputDeviceInfo, SamplePlayType};
 use crate::audio::{decode_cache, jit};
 use crate::db::settings;
 use crate::error::{AppError, AppResult};
-use crate::fs_ready;
 use crate::indexer::{self, IndexProgress};
 use crate::library::{self, AddRootOutcome, FolderNode, RootDto};
 use crate::samples::{self, Query as SampleQuery, SampleDto};
 use crate::state::AppState;
 use crate::tags::{self, TagNode};
-use crate::undo::UndoAction;
+use crate::undo::SampleEdit;
 use crate::watch;
 
 /// Indeterminate work-bar ticks while walking a root. The caller finishes the
@@ -362,93 +361,30 @@ pub async fn get_samples(app: AppHandle, ids: Vec<i64>) -> AppResult<Vec<SampleD
     .await
 }
 
-#[tauri::command]
-pub async fn set_sample_favorite(app: AppHandle, id: i64, favorite: bool) -> AppResult<()> {
+async fn edit_sample(app: AppHandle, id: i64, edit: SampleEdit) -> AppResult<()> {
     off_main(app, move |state| {
-        // Hold the undo lock for the whole read, write and push so two quick
-        // edits cannot interleave now that commands run concurrently.
-        // Lock order everywhere: undo, then DB.
         let mut undo = state
             .undo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = state.db.with_conn(|conn| {
-            let (fav, _, _, _) = samples::sample_meta_snapshot(conn, id)?;
-            Ok(fav)
-        })?;
-        state
-            .db
-            .with_conn(|conn| samples::set_sample_favorite(conn, id, favorite))?;
-        if before != favorite {
-            undo.push(UndoAction::Favorite {
-                id,
-                before,
-                after: favorite,
-            });
-        }
-        drop(undo);
-        Ok(())
+        state.db.with_conn(|conn| undo.edit(conn, &[id], edit))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn set_sample_favorite(app: AppHandle, id: i64, favorite: bool) -> AppResult<()> {
+    edit_sample(app, id, SampleEdit::Favorite(favorite)).await
 }
 
 #[tauri::command]
 pub async fn set_sample_bpm(app: AppHandle, id: i64, bpm: Option<f64>) -> AppResult<()> {
-    off_main(app, move |state| {
-        let mut undo = state
-            .undo
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = state
-            .db
-            .with_conn(|conn| samples::sample_meta_snapshot_full(conn, id))?;
-        state
-            .db
-            .with_conn(|conn| samples::set_sample_bpm(conn, id, bpm))?;
-        let after_source = bpm.filter(|b| *b > 0.0).map(|_| "user".to_string());
-        let after_bpm = bpm.filter(|b| *b > 0.0);
-        if before.bpm != after_bpm || before.bpm_source != after_source {
-            undo.push(UndoAction::Bpm {
-                id,
-                before: before.bpm,
-                before_source: before.bpm_source,
-                after: after_bpm,
-                after_source,
-            });
-        }
-        drop(undo);
-        Ok(())
-    })
-    .await
+    edit_sample(app, id, SampleEdit::Bpm(bpm)).await
 }
 
 #[tauri::command]
 pub async fn set_sample_key(app: AppHandle, id: i64, key: Option<String>) -> AppResult<()> {
-    off_main(app, move |state| {
-        let mut undo = state
-            .undo
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = state
-            .db
-            .with_conn(|conn| samples::sample_meta_snapshot_full(conn, id))?;
-        state
-            .db
-            .with_conn(|conn| samples::set_sample_key(conn, id, key.as_deref()))?;
-        let after_source = key.as_ref().map(|_| "user".to_string());
-        if before.key != key || before.key_source != after_source {
-            undo.push(UndoAction::Key {
-                id,
-                before: before.key,
-                before_source: before.key_source,
-                after: key,
-                after_source,
-            });
-        }
-        drop(undo);
-        Ok(())
-    })
-    .await
+    edit_sample(app, id, SampleEdit::Key(key)).await
 }
 
 #[tauri::command]
@@ -457,31 +393,7 @@ pub async fn set_sample_type(
     id: i64,
     sample_type: Option<String>,
 ) -> AppResult<()> {
-    off_main(app, move |state| {
-        let mut undo = state
-            .undo
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = state
-            .db
-            .with_conn(|conn| samples::sample_meta_snapshot_full(conn, id))?;
-        state
-            .db
-            .with_conn(|conn| samples::set_sample_type(conn, id, sample_type.as_deref()))?;
-        let after_source = sample_type.as_ref().map(|_| "user".to_string());
-        if before.sample_type != sample_type || before.sample_type_source != after_source {
-            undo.push(UndoAction::SampleType {
-                id,
-                before: before.sample_type,
-                before_source: before.sample_type_source,
-                after: sample_type,
-                after_source,
-            });
-        }
-        drop(undo);
-        Ok(())
-    })
-    .await
+    edit_sample(app, id, SampleEdit::Type(sample_type)).await
 }
 
 #[tauri::command]
@@ -551,22 +463,7 @@ pub async fn refresh_metadata(app: AppHandle) -> AppResult<u64> {
 #[tauri::command]
 pub async fn reanalyze_entire_library(app: AppHandle) -> AppResult<u64> {
     off_main(app.clone(), move |state| {
-        let peaks_dir = state.paths.peaks_dir.clone();
-        let ids = state
-            .db
-            .with_conn(|conn| samples::wipe_analysis_all(conn, &peaks_dir))?;
-        let n = u64::try_from(ids.len()).unwrap_or(u64::MAX);
-        if !ids.is_empty() {
-            crate::analyze::spawn_analysis_batch(
-                app.clone(),
-                state.db.clone(),
-                peaks_dir,
-                ids,
-                crate::analyze::AnalyzeMode::Normal,
-            );
-        }
-        state.changes.push(&app, "reanalyze-library", true, &[]);
-        Ok(n)
+        crate::analyze::reanalyze_library(app, state.db.clone(), state.paths.peaks_dir.clone())
     })
     .await
 }
@@ -723,7 +620,7 @@ pub async fn play_sample(
         }
         if sample.availability != "local" {
             return Err(AppError::msg(
-                "sample is online-only; download it before playing",
+                "This sample is online-only. Download it before playing.",
             ));
         }
         let path = Path::new(&sample.path);
@@ -1032,14 +929,9 @@ pub async fn edit_sample_tags(
             .undo
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let changes = state
+        state
             .db
-            .with_conn(|conn| tags::edit_sample_tags(conn, &sample_ids, &edits))?;
-        if !changes.is_empty() {
-            undo.push(UndoAction::TagAssignments { changes });
-        }
-        drop(undo);
-        Ok(())
+            .with_conn(|conn| undo.edit(conn, &sample_ids, SampleEdit::Tags(edits)))
     })
     .await
 }
@@ -1080,9 +972,7 @@ pub async fn save_sample_clip(
             .db
             .with_conn(|conn| samples::get_sample(conn, sample_id))?
             .ok_or_else(|| AppError::msg("sample not found"))?;
-        if sample.missing
-            || fs_ready::classify_path(Path::new(&sample.path)) != fs_ready::Availability::Local
-        {
+        if sample.missing {
             return Err(AppError::msg("sample audio is not available locally"));
         }
         jit::save_clip(

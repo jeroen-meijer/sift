@@ -37,11 +37,7 @@ impl AppState {
             crate::profile_log::time("boot.db_open", "", || Db::open(&paths))?;
         let db = Arc::new(db);
         let changes = Arc::new(ChangeCoalescer::default());
-        let watch_shared = Arc::new(WatchShared::new(
-            Arc::clone(&db),
-            paths.peaks_dir.clone(),
-            Arc::clone(&changes),
-        ));
+        let watch_shared = Arc::new(WatchShared::new(Arc::clone(&db), paths.peaks_dir.clone()));
 
         let mut clips_dir = paths.clips_dir.clone();
         let mut player = PlayerEngine::new();

@@ -1,6 +1,6 @@
 #![cfg_attr(not(feature = "desktop"), allow(dead_code))]
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod analyze;
 mod audio;
 #[cfg(feature = "desktop")]
@@ -10,15 +10,20 @@ mod commands;
 mod db;
 mod error;
 mod error_codes;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod fs_dates;
 mod fs_ready;
 mod ids;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod indexer;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod library;
-#[cfg(feature = "desktop")]
+#[cfg(all(
+    target_os = "macos",
+    any(feature = "desktop", feature = "native-browser")
+))]
+mod macos_window;
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod meta_source;
 #[cfg(feature = "native-browser")]
 pub mod native_browser;
@@ -26,17 +31,17 @@ mod paths;
 #[cfg(feature = "desktop")]
 mod perf_budgets;
 mod profile_log;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod samples;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod splice;
 #[cfg(feature = "desktop")]
 mod state;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod tags;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod undo;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "native-browser"))]
 mod watch;
 #[cfg(feature = "desktop")]
 mod window_motion;

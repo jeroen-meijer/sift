@@ -16,13 +16,11 @@ use std::time::Instant;
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use work::AnalysisSink;
 
-use crate::state::AppState;
-
-use crate::audio::decode::OpenedAudio;
+use crate::audio::decode::{OpenedAudio, decode_all, open_audio, write_technical_info};
 use crate::audio::peaks::{self, DEFAULT_BUCKETS};
-use crate::audio::{decode_all, open_audio, to_mono, write_technical_info};
+use crate::audio::to_mono;
 use crate::db::models::SampleTag;
 use crate::db::schema::sample_tags::dsl as sample_tags_dsl;
 use crate::db::schema::samples::dsl as samples_dsl;
@@ -1187,7 +1185,11 @@ struct AnalysisRuntime {
     finished: Arc<std::sync::Condvar>,
 }
 
-fn analysis_runtime(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf) -> &'static AnalysisRuntime {
+fn analysis_runtime(
+    app: impl AnalysisSink + Clone,
+    db: Arc<Db>,
+    peaks_dir: PathBuf,
+) -> &'static AnalysisRuntime {
     use std::sync::OnceLock;
     static RUNTIME: OnceLock<AnalysisRuntime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -1221,7 +1223,7 @@ fn analysis_runtime(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf) -> &'static
     reason = "worker loop needs the shared queue handles and its index"
 )]
 fn analysis_worker(
-    app: &AppHandle,
+    app: &impl AnalysisSink,
     db: &Db,
     peaks_dir: &Path,
     progress: &std::sync::Mutex<QueueProgress>,
@@ -1263,9 +1265,7 @@ fn analysis_worker(
         });
         let failed = analyze_sample(db, peaks_dir, job.sample_id, &job.mode, bpm_range).is_err();
         // New BPM/key/type/tags and a peakfile: let the UI patch this row.
-        app.state::<AppState>()
-            .changes
-            .push(app, "analyze", false, &[job.sample_id]);
+        app.changed("analyze", false, &[job.sample_id]);
 
         // Emit under the progress lock so a concurrent enqueue cannot race a
         // "remaining=0" clear past newly queued work.
@@ -1319,13 +1319,27 @@ fn analysis_worker(
 
 /// Push work onto the single shared analyze queue (fixed worker pool, one status bar).
 pub fn spawn_analysis_batch(
-    app: AppHandle,
+    app: impl AnalysisSink + Clone,
     db: Arc<Db>,
     peaks_dir: PathBuf,
     sample_ids: Vec<i64>,
     mode: AnalyzeMode,
 ) {
     enqueue_jobs(app, db, peaks_dir, sample_ids, mode, false);
+}
+
+pub fn reanalyze_library(
+    app: impl AnalysisSink + Clone,
+    db: Arc<Db>,
+    peaks_dir: PathBuf,
+) -> AppResult<u64> {
+    let ids = db.with_conn(|conn| crate::samples::wipe_analysis_all(conn, &peaks_dir))?;
+    let count = u64::try_from(ids.len()).unwrap_or(u64::MAX);
+    if !ids.is_empty() {
+        spawn_analysis_batch(app.clone(), db, peaks_dir, ids, AnalyzeMode::Normal);
+    }
+    app.changed("reanalyze-library", true, &[]);
+    Ok(count)
 }
 
 /// Insert jobs into the queue state. Returns how many were new. With
@@ -1371,7 +1385,7 @@ fn push_jobs(
 /// Add jobs to the shared queue. `priority` puts them at the front (in the
 /// given order) and moves ids that were already waiting to the front too.
 fn enqueue_jobs(
-    app: AppHandle,
+    app: impl AnalysisSink + Clone,
     db: Arc<Db>,
     peaks_dir: PathBuf,
     sample_ids: Vec<i64>,
@@ -1415,7 +1429,7 @@ fn enqueue_jobs(
 }
 
 /// After indexing (or on launch): analyze local samples that need metadata and/or peakfiles.
-pub fn enqueue_unanalyzed(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf) {
+pub fn enqueue_unanalyzed(app: impl AnalysisSink + Clone, db: Arc<Db>, peaks_dir: PathBuf) {
     let peaks = peaks_dir.clone();
     let ids = db
         .with_conn(|conn| list_analysis_queue_ids(conn, &peaks))
@@ -1424,7 +1438,12 @@ pub fn enqueue_unanalyzed(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf) {
 }
 
 /// Enqueue specific samples that just became local (hydrate / availability refresh).
-pub fn enqueue_ids(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf, sample_ids: Vec<i64>) {
+pub fn enqueue_ids(
+    app: impl AnalysisSink + Clone,
+    db: Arc<Db>,
+    peaks_dir: PathBuf,
+    sample_ids: Vec<i64>,
+) {
     if sample_ids.is_empty() {
         return;
     }
@@ -1437,7 +1456,12 @@ pub fn enqueue_ids(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf, sample_ids: 
 
 /// Like [`enqueue_ids`], at the front of the queue: rows on screen and the
 /// selected sample should not wait behind a large backlog.
-pub fn enqueue_priority(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf, sample_ids: Vec<i64>) {
+pub fn enqueue_priority(
+    app: impl AnalysisSink + Clone,
+    db: Arc<Db>,
+    peaks_dir: PathBuf,
+    sample_ids: Vec<i64>,
+) {
     if sample_ids.is_empty() {
         return;
     }
@@ -1452,7 +1476,7 @@ pub fn enqueue_priority(app: AppHandle, db: Arc<Db>, peaks_dir: PathBuf, sample_
 /// done (or `timeout` passes). The work still runs in the pool, so the status
 /// bar shows it like any other analysis. Returns `true` when it finished.
 pub fn analyze_now(
-    app: AppHandle,
+    app: impl AnalysisSink + Clone,
     db: Arc<Db>,
     peaks_dir: PathBuf,
     sample_id: i64,

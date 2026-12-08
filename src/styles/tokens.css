@@ -528,6 +528,7 @@ html.theme-lerp {
 }
 
 :root:not([data-theme]),
+[data-theme="cobalt-oled"],
 [data-theme="cobalt"] {
   color-scheme: dark;
   --color-text-secondary: #b8bbc4;
@@ -618,4 +619,31 @@ html.theme-lerp {
   --color-tag-fallback-fg: #cfd3e5;
   --color-tag-fallback-dot: #75798c;
   --color-tag-mix-ground: #202227;
+}
+
+[data-theme="cobalt-oled"] {
+  --color-canvas: #000000;
+  --color-frame: #000000;
+  --color-field: #000000;
+  --color-wave-surface: #000000;
+  --color-results: #000000;
+
+  --color-sidebar: #090a0d;
+  --color-toolbar: #08090b;
+  --color-preview: #0b0c0e;
+  --color-titlebar: #0d0e11;
+  --color-raised: #121317;
+  --color-control: #14161b;
+  --color-hover: #1b1d23;
+  --color-row-selected: #1c1e25;
+  --color-scroll-thumb: #343740;
+  --color-track: #343740;
+  --color-glass: #21232a;
+
+  --color-divider: #24262d;
+  --color-border: #24262d;
+  --color-hairline: #16181d;
+  --color-wave-grid: #16181d;
+  --color-wave-grid-bar: #343740;
+  --color-tag-mix-ground: #14161b;
 }

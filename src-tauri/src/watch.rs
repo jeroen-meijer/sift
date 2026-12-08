@@ -5,24 +5,39 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use notify::event::{ModifyKind, RenameMode};
-use notify::{EventKind, RecursiveMode};
-use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
-
-use crate::changes::ChangeCoalescer;
+use crate::analyze::work::AnalysisSink;
 use crate::db::Db;
 use crate::db::settings;
 use crate::error::AppResult;
 use crate::indexer::{self, is_audio_file};
 use crate::samples;
+use notify::event::{ModifyKind, RenameMode};
+use notify::{EventKind, RecursiveMode};
+use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use serde::Serialize;
 
 const DEBOUNCE_MS: u64 = 400;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AskIndexPayload {
     pub paths: Vec<String>,
+}
+
+pub trait WatchSink: AnalysisSink + Clone {
+    fn new_files(&self, paths: Vec<String>, needs_confirmation: bool);
+}
+
+#[cfg(feature = "desktop")]
+impl WatchSink for tauri::AppHandle {
+    fn new_files(&self, paths: Vec<String>, needs_confirmation: bool) {
+        use tauri::Emitter;
+        let event = if needs_confirmation {
+            "ask-index"
+        } else {
+            "auto-indexed"
+        };
+        let _ = self.emit(event, AskIndexPayload { paths });
+    }
 }
 
 /// Keeps the debouncer alive. Dropping stops watches.
@@ -33,23 +48,21 @@ pub struct WatchGuard {
 pub struct WatchShared {
     pub db: Arc<Db>,
     pub peaks_dir: PathBuf,
-    pub changes: Arc<ChangeCoalescer>,
     pub skip_paths: Mutex<HashSet<String>>,
 }
 
 impl WatchShared {
-    pub fn new(db: Arc<Db>, peaks_dir: PathBuf, changes: Arc<ChangeCoalescer>) -> Self {
+    pub fn new(db: Arc<Db>, peaks_dir: PathBuf) -> Self {
         Self {
             db,
             peaks_dir,
-            changes,
             skip_paths: Mutex::new(HashSet::new()),
         }
     }
 }
 
 pub fn start(
-    app: AppHandle,
+    app: impl WatchSink,
     shared: Arc<WatchShared>,
     roots: Vec<PathBuf>,
 ) -> AppResult<WatchGuard> {
@@ -88,7 +101,7 @@ pub fn start(
 }
 
 fn handle_events(
-    app: &AppHandle,
+    app: &impl WatchSink,
     shared: &WatchShared,
     events: &[notify_debouncer_full::DebouncedEvent],
 ) -> AppResult<()> {
@@ -289,7 +302,7 @@ fn handle_events(
                 .iter()
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect();
-            let _ = app.emit("ask-index", AskIndexPayload { paths });
+            app.new_files(paths, true);
         } else {
             let total = u64::try_from(new_files.len()).unwrap_or(u64::MAX);
             crate::analyze::work::start(app, total);
@@ -315,14 +328,14 @@ fn handle_events(
                         .iter()
                         .map(|p| p.to_string_lossy().into_owned())
                         .collect();
-                    let _ = app.emit("auto-indexed", AskIndexPayload { paths });
+                    app.new_files(paths, false);
                 }
             }
         }
     }
 
     if structural || !changed_ids.is_empty() {
-        shared.changes.push(app, "watch", structural, &changed_ids);
+        app.changed("watch", structural, &changed_ids);
     }
     Ok(())
 }
@@ -341,7 +354,11 @@ fn looks_like_directory_path(path: &Path) -> bool {
 }
 
 /// Restart watches for all current roots. Replaces any previous guard.
-pub fn restart(app: &AppHandle, shared: &Arc<WatchShared>, guard_slot: &Mutex<Option<WatchGuard>>) {
+pub fn restart(
+    app: &impl WatchSink,
+    shared: &Arc<WatchShared>,
+    guard_slot: &Mutex<Option<WatchGuard>>,
+) {
     let roots: Vec<PathBuf> = shared
         .db
         .with_conn(|conn| {
@@ -375,7 +392,7 @@ pub fn restart(app: &AppHandle, shared: &Arc<WatchShared>, guard_slot: &Mutex<Op
 /// on large roots, so this must not run on the IPC or setup path. Shared by
 /// boot, `add_root`, and `remove_root`.
 pub fn restart_in_background(
-    app: AppHandle,
+    app: impl WatchSink,
     shared: Arc<WatchShared>,
     guard_slot: Arc<Mutex<Option<WatchGuard>>>,
 ) {

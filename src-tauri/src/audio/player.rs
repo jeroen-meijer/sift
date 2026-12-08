@@ -590,6 +590,7 @@ impl PlayerEngine {
         };
         let frames = shared.frame_count();
         let frame = f64_to_usize(secs.max(0.0) * f64::from(shared.sample_rate)).min(frames);
+        shared.bump_generation();
         shared.position.store(frame, Ordering::Relaxed);
         if frame < frames {
             shared.playing.store(true, Ordering::Relaxed);

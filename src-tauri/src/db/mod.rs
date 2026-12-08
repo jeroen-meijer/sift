@@ -48,6 +48,10 @@ pub struct Db {
     conn: Mutex<SqliteConnection>,
 }
 
+pub fn wait_for_sqlite_writer(conn: &mut SqliteConnection) -> QueryResult<()> {
+    conn.batch_execute("PRAGMA busy_timeout = 1500;")
+}
+
 impl Db {
     /// Open (and migrate) the library DB.
     ///
@@ -55,7 +59,7 @@ impl Db {
     /// sibling, open a fresh empty DB, and return recovery info for the UI.
     /// On lock/busy: fail with an "already open" error (no wipe, no backup).
     pub fn open(paths: &AppPaths) -> AppResult<(Self, Option<LibraryRecovery>)> {
-        match Self::open_inner(paths) {
+        match Self::open_without_recovery(paths) {
             Ok(db) => Ok((db, None)),
             Err(e) if is_lock_or_busy(&e) => Err(AppError::msg(
                 "Sift is already open in another window. Quit that window and try again.",
@@ -63,7 +67,7 @@ impl Db {
             Err(e) if e.to_string().contains("migrate:") => {
                 let migrate_error = e.to_string();
                 let backup_path = backup_broken_db(&paths.db_path)?;
-                let db = Self::open_inner(paths)?;
+                let db = Self::open_without_recovery(paths)?;
                 Ok((
                     db,
                     Some(LibraryRecovery {
@@ -76,11 +80,13 @@ impl Db {
         }
     }
 
-    fn open_inner(paths: &AppPaths) -> AppResult<Self> {
+    /// Open and migrate the database without moving data aside on failure.
+    pub fn open_without_recovery(paths: &AppPaths) -> AppResult<Self> {
         // Diesel SQLite expects a filesystem path (not a URL).
         let mut conn = SqliteConnection::establish(paths.db_path.to_str().unwrap_or_default())
             .map_err(|e| AppError::msg(format!("open db: {e}")))?;
 
+        wait_for_sqlite_writer(&mut conn)?;
         conn.batch_execute(
             "
             PRAGMA foreign_keys = ON;

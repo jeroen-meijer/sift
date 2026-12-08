@@ -140,7 +140,7 @@ export function SetBpmPanel({
           {duration === "varies"
             ? t("setBpm.varies")
             : duration == null
-              ? "—"
+              ? "-"
               : t("setBpm.seconds", { secs: (duration / 1000).toFixed(2) })}
         </span>
       </div>

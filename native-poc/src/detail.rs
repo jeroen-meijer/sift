@@ -1,42 +1,75 @@
 use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 
-use crate::chrome::{self, ACCENT, ChromeButton, DIM, DIVIDER, Icon, PREVIEW, SECONDARY, TEXT};
-use crate::waveform::{self, Display, Gesture};
+use crate::chrome::PopupMotion as _;
+use crate::chrome::{self, ButtonStyle, ChromeButton, Icon};
+use crate::sample_menu::{Command, SampleMenu};
+use crate::waveform::{self, Display, Gesture, SnapGrid};
+use sift_lib::native_browser::BrowserSample;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Snap {
     Off,
     Quarter,
     Eighth,
     Sixteenth,
+    ZeroCrossing,
 }
 impl Snap {
+    pub const ALL: [Self; 5] = [
+        Self::Off,
+        Self::Quarter,
+        Self::Eighth,
+        Self::Sixteenth,
+        Self::ZeroCrossing,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Off",
             Self::Quarter => "1/4",
             Self::Eighth => "1/8",
             Self::Sixteenth => "1/16",
+            Self::ZeroCrossing => "Zero crossing",
         }
     }
-    pub fn secs(self, bpm: Option<f64>) -> Option<f64> {
-        bpm.filter(|v| *v > 0.0).and_then(|bpm| {
-            let beat = 60. / bpm;
-            match self {
-                Self::Off => None,
-                Self::Quarter => Some(beat),
-                Self::Eighth => Some(beat / 2.),
-                Self::Sixteenth => Some(beat / 4.),
-            }
+    pub fn grid(self, bpm: Option<f64>) -> Option<SnapGrid> {
+        let bpm = bpm.filter(|v| v.is_finite() && *v > 0.0)?;
+        let steps_per_beat = match self {
+            Self::Off | Self::ZeroCrossing => return None,
+            Self::Quarter => 1,
+            Self::Eighth => 2,
+            Self::Sixteenth => 4,
+        };
+        Some(SnapGrid {
+            step: 60. / bpm / f64::from(steps_per_beat),
+            steps_per_bar: steps_per_beat * 4,
         })
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Transport {
     pub gain: f32,
     pub auto: bool,
     pub looping: bool,
     pub snap: Snap,
+    pub output_device: String,
+    pub summed_mono: bool,
+    pub colored_waveforms: bool,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            gain: -6.,
+            auto: true,
+            looping: true,
+            snap: Snap::Quarter,
+            output_device: "default".into(),
+            summed_mono: false,
+            colored_waveforms: true,
+        }
+    }
 }
 
 pub enum Action {
@@ -47,24 +80,33 @@ pub enum Action {
     Loop,
     Auto,
     Snap(Snap),
+    Menu(Command),
+    Region(Option<(f64, f64)>),
+    SaveClip,
 }
 
 pub struct Detail<'a> {
-    pub filename: &'a str,
-    pub favorite: bool,
+    pub sample: Option<&'a BrowserSample>,
     pub playing: bool,
     pub transport: &'a Transport,
     pub display: Display<'a>,
 }
 
 impl Detail<'_> {
-    pub fn show(self, ui: &mut Ui, region: Rect) -> (Option<Action>, Gesture, f32) {
+    pub fn show(
+        self,
+        ui: &mut Ui,
+        region: Rect,
+        menu: &mut SampleMenu,
+        round_bpm: &mut bool,
+    ) -> (Option<Action>, Gesture, f32) {
+        let colors = chrome::palette(ui.ctx());
         let painter = ui.painter();
-        painter.rect_filled(region, 0., PREVIEW);
+        painter.rect_filled(region, 0., colors.preview);
         painter.hline(
             region.x_range(),
             region.top() + 0.5,
-            Stroke::new(1.0, DIVIDER),
+            Stroke::new(1.0, colors.divider),
         );
         let grab = Rect::from_min_size(region.min, vec2(region.width(), 12.));
         let splitter = ui
@@ -75,53 +117,63 @@ impl Detail<'_> {
             )
             .on_hover_cursor(egui::CursorIcon::ResizeVertical);
         let handle = Rect::from_center_size(pos2(grab.center().x, grab.top() + 7.5), vec2(34., 3.));
-        ui.painter()
-            .rect_filled(handle, 2., if splitter.hovered() { DIM } else { DIVIDER });
+        ui.painter().rect_filled(
+            handle,
+            2.,
+            if splitter.hovered() {
+                colors.dim
+            } else {
+                colors.divider
+            },
+        );
         let resize = if splitter.dragged() {
             splitter.drag_motion().y
         } else {
             0.
         };
-        if self.filename.is_empty() {
+        let Some(sample) = self.sample else {
             chrome::text(
                 ui.painter(),
                 region.center(),
                 Align2::CENTER_CENTER,
                 "Select a sample to preview",
                 13.,
-                DIM,
+                colors.dim,
             );
             return (None, Gesture::default(), resize);
-        }
+        };
+        let favorite = sample.favorite != 0;
         let header_y = region.top() + 21.5;
         let x = region.left() + 14.;
         let tail = region.right() - 14.;
-        let name_width =
-            ((self.filename.chars().count() as f32 * 7.2).max(85.) + 7.).min(region.width() - 120.);
-        chrome::fitted_text(
-            ui.painter(),
-            Rect::from_center_size(pos2(x + name_width / 2., header_y), vec2(name_width, 25.)),
-            self.filename,
-            true,
-            14.4,
-            TEXT,
-        );
-        let more = egui::Popup::menu(&ChromeButton::icon("Sample actions", Icon::More).show(
-            ui,
-            Rect::from_center_size(pos2(x + name_width + 8., header_y), vec2(24., 24.)),
-            "detail menu",
-        ));
-        more.show(|ui| {
-            if ui.button("Copy filename").clicked() {
-                ui.ctx().copy_text(self.filename.to_owned());
-                ui.close();
-            }
+        let selection = self.display.selection;
+        let label = selection.map(|(start, end)| format!("Selection {:.3} s", end - start));
+        let selection_button = label.as_deref().map(|label| ChromeButton {
+            style: ButtonStyle::Field,
+            trailing: Some(Icon::Down),
+            ..ChromeButton::labeled(label, None)
         });
-        let mut action = None;
+        let selection_width = selection_button
+            .as_ref()
+            .map_or(0., |button| button.label_width(ui.painter()));
+        let name_width = chrome::filename_heading(
+            ui.painter(),
+            Rect::from_min_size(
+                pos2(x, header_y - 12.5),
+                vec2((region.width() - 86. - selection_width).max(28.), 25.),
+            ),
+            &sample.filename,
+        );
+        let more = ChromeButton::icon("Sample actions", Icon::More).show(
+            ui,
+            Rect::from_center_size(pos2(x + name_width + 18., header_y), vec2(24., 24.)),
+            "detail menu",
+        );
+        let mut action = menu.show(&more, sample, false, round_bpm).map(Action::Menu);
         let star = ChromeButton {
-            selected: self.favorite,
+            selected: favorite,
             ..ChromeButton::icon(
-                if self.favorite {
+                if favorite {
                     "Remove favorite"
                 } else {
                     "Favorite"
@@ -132,33 +184,46 @@ impl Detail<'_> {
         if star
             .show(
                 ui,
-                Rect::from_center_size(pos2(x + name_width + 36., header_y), vec2(24., 24.)),
+                Rect::from_center_size(pos2(x + name_width + 44., header_y), vec2(24., 24.)),
                 "detail favorite",
             )
             .clicked()
         {
             action = Some(Action::Favorite);
         }
+        if let Some((control, region)) = selection_button.zip(selection) {
+            let rect = Rect::from_center_size(
+                pos2(tail - selection_width / 2., header_y),
+                vec2(selection_width, 24.),
+            );
+            let button = control.show(ui, rect, "edit selection");
+            if let Some(edit) = selection_menu(ui, &button, region, self.display.duration) {
+                action = Some(edit);
+            }
+        }
+        let narrow = region.width() < 705.;
         let wave_rect = Rect::from_min_max(
             pos2(x, region.top() + 41.),
-            pos2(tail, region.bottom() - 48.),
+            pos2(tail, region.bottom() - if narrow { 76. } else { 41. }),
         );
         let pos = self.display.position;
         let duration = self.display.duration;
         let gesture = waveform::waveform(ui, wave_rect, self.display);
 
-        let y = region.bottom() - 21.;
-        let box_at = |x, w| Rect::from_center_size(pos2(x + w / 2., y), vec2(w, 27.));
+        let controls_y = region.bottom() - 20.;
+        let y = controls_y - if narrow { 32. } else { 0. };
+        let box_at = |x, y, w| Rect::from_center_size(pos2(x + w / 2., y), vec2(w, 27.));
         let play = if self.playing {
             ChromeButton::icon("Pause", Icon::Pause)
         } else {
             ChromeButton::icon("Play", Icon::Play)
         };
-        if play.show(ui, box_at(x, 27.), "transport play").clicked() {
+        if play.show(ui, box_at(x, y, 27.), "transport play").clicked() {
             action = Some(Action::Play);
         }
-        if ChromeButton::icon("Play from start", Icon::Reset)
-            .show(ui, box_at(x + 32., 27.), "transport restart")
+        if ChromeButton::icon("Play from start", Icon::Restart)
+            .show(ui, box_at(x + 32., y, 27.), "transport restart")
+            .on_hover_text("Play from start")
             .clicked()
         {
             action = Some(Action::Restart);
@@ -168,7 +233,8 @@ impl Detail<'_> {
             ..ChromeButton::icon("Loop preview", Icon::Repeat)
         };
         if loop_button
-            .show(ui, box_at(x + 69., 27.), "transport loop")
+            .show(ui, box_at(x + 69., y, 27.), "transport loop")
+            .on_hover_text("Loop preview")
             .clicked()
         {
             action = Some(Action::Loop);
@@ -183,59 +249,80 @@ impl Detail<'_> {
                 chrome::time(duration, true)
             ),
             12.,
-            SECONDARY,
+            colors.secondary,
         );
-        let volume_x = tail - 448.;
+        let volume_x = tail - if narrow { 181. } else { 448. };
+        let slider_width = if narrow { 80. } else { 96. };
         chrome::icon(
             ui.painter(),
             pos2(volume_x, y),
             Icon::Volume,
-            SECONDARY,
+            colors.secondary,
             false,
         );
         let gain = gain_slider(
             ui,
-            Rect::from_center_size(pos2(volume_x + 62., y), vec2(96., 24.)),
+            Rect::from_center_size(
+                pos2(volume_x + 19. + slider_width / 2., y),
+                vec2(slider_width, 24.),
+            ),
             self.transport.gain,
         );
         if gain != self.transport.gain {
             action = Some(Action::Gain(gain));
         }
+        let gain_width = chrome::value_galley(ui.painter(), "−60.0 dB", 12., colors.secondary)
+            .size()
+            .x;
+        let gain_label = format!(
+            "{}{:.1} dB",
+            if gain.is_sign_negative() { "−" } else { "" },
+            gain.abs()
+        );
         chrome::text(
             ui.painter(),
-            pos2(volume_x + 120., y),
-            Align2::LEFT_CENTER,
-            &format!("{gain:.1} dB"),
+            pos2(volume_x + 27. + slider_width + gain_width, y),
+            Align2::RIGHT_CENTER,
+            &gain_label,
             12.,
-            SECONDARY,
+            colors.secondary,
         );
         let auto = ChromeButton {
             selected: self.transport.auto,
             ..ChromeButton::labeled("Auto-preview", None)
         };
+        let auto_width = auto.label_width(ui.painter());
         if auto
-            .show(ui, box_at(tail - 234., 89.), "transport auto")
+            .show(
+                ui,
+                box_at(
+                    if narrow { x } else { tail - 145. - auto_width },
+                    controls_y,
+                    auto_width,
+                ),
+                "transport auto",
+            )
             .clicked()
         {
             action = Some(Action::Auto);
         }
         chrome::text(
             ui.painter(),
-            pos2(tail - 137., y),
+            pos2(tail - 137., controls_y),
             Align2::LEFT_CENTER,
             "Snap",
             12.,
-            DIM,
+            colors.dim,
         );
-        let snap_rect = Rect::from_center_size(pos2(tail - 50., y), vec2(100., 21.));
+        let snap_rect = Rect::from_center_size(pos2(tail - 50., controls_y), vec2(100., 21.));
         let control = ChromeButton {
-            boxed: true,
+            style: ButtonStyle::Field,
+            trailing: Some(Icon::Down),
             ..ChromeButton::labeled(self.transport.snap.label(), None)
         };
         let response = control.show(ui, snap_rect, "waveform snap");
-        chrome::icon(ui.painter(), pos2(tail - 12., y), Icon::Down, DIM, false);
-        egui::Popup::menu(&response).show(|ui| {
-            for mode in [Snap::Off, Snap::Quarter, Snap::Eighth, Snap::Sixteenth] {
+        egui::Popup::menu(&response).show_animated(|ui| {
+            for mode in Snap::ALL {
                 if ui
                     .selectable_label(mode == self.transport.snap, mode.label())
                     .clicked()
@@ -249,7 +336,71 @@ impl Detail<'_> {
     }
 }
 
+fn selection_menu(
+    ui: &Ui,
+    button: &egui::Response,
+    (start, end): (f64, f64),
+    duration: f64,
+) -> Option<Action> {
+    let id = button.id.with("bounds");
+    if button.clicked() {
+        ui.data_mut(|data| data.insert_temp(id, (format!("{start:.3}"), format!("{end:.3}"))));
+    }
+    egui::Popup::menu(button)
+        .align(egui::RectAlign::BOTTOM_END)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_animated(|ui| {
+            let mut bounds = ui
+                .data_mut(|data| data.get_temp::<(String, String)>(id))
+                .unwrap_or_else(|| (format!("{start:.3}"), format!("{end:.3}")));
+            ui.spacing_mut().item_spacing = vec2(8., 7.);
+            ui.horizontal(|ui| {
+                for (label, text) in [("Start", &mut bounds.0), ("End", &mut bounds.1)] {
+                    ui.vertical(|ui| {
+                        ui.label(label);
+                        let input =
+                            chrome::text_field(ui, text, "", vec2(112., 27.), Align2::LEFT_CENTER);
+                        if button.clicked() && label == "Start" {
+                            input.request_focus();
+                        }
+                    });
+                }
+            });
+            let parsed = bounds
+                .0
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .zip(bounds.1.trim().parse::<f64>().ok())
+                .filter(|(start, end)| *start >= 0. && *end <= duration + 0.0005 && *end > *start)
+                .map(|(start, end)| (start, end.min(duration)));
+            ui.data_mut(|data| data.insert_temp(id, bounds));
+            let mut action = None;
+            ui.horizontal(|ui| {
+                if ui.button("Clear").clicked() {
+                    action = Some(Action::Region(None));
+                }
+                if ui.button("Save clip…").clicked() {
+                    action = Some(Action::SaveClip);
+                }
+                if let Some(region) = parsed
+                    && (ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    }) || ui.button("Apply").clicked())
+                {
+                    action = Some(Action::Region(Some(region)));
+                }
+            });
+            if action.is_some() {
+                ui.close();
+            }
+            action
+        })
+        .and_then(|dialog| dialog.inner)
+}
+
 fn gain_slider(ui: &mut Ui, rect: Rect, gain: f32) -> f32 {
+    let colors = chrome::palette(ui.ctx());
     let response = ui.interact(
         rect,
         ui.scope_id().with("preview gain"),
@@ -275,12 +426,12 @@ fn gain_slider(ui: &mut Ui, rect: Rect, gain: f32) -> f32 {
     let x = rect.left() + (gain + 60.) / 72. * rect.width();
     let y = rect.center().y;
     ui.painter()
-        .hline(rect.x_range(), y, Stroke::new(3., DIVIDER));
+        .hline(rect.x_range(), y, Stroke::new(3., colors.divider));
     ui.painter().hline(
         rect.left()..=x,
         y,
-        Stroke::new(3., ACCENT.gamma_multiply(0.7)),
+        Stroke::new(3., colors.accent.gamma_multiply(0.7)),
     );
-    ui.painter().circle_filled(pos2(x, y), 6., TEXT);
+    ui.painter().circle_filled(pos2(x, y), 6., colors.text);
     gain
 }

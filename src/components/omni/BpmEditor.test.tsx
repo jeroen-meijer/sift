@@ -51,7 +51,7 @@ describe("BpmEditor", () => {
     expect(container.querySelectorAll(".range-slider")).toHaveLength(1);
     expect(container.querySelectorAll('input[type="range"]')).toHaveLength(2);
     expect(container.querySelector(".omni-bpm-presets")).toBeNull();
-    expect(screen.queryByRole("button", { name: "70–80" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "70 to 80" })).toBeNull();
   });
 
   it("drags the dual slider into onChange", () => {

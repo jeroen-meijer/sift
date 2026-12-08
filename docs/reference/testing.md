@@ -68,7 +68,7 @@ Skip desktop E2E when a unit test already covers it.
 
 ## Cargo feature `e2e`
 
-Opt-in only. It pulls in `tauri-plugin-wdio` and `tauri-plugin-wdio-webdriver`, registers them in `lib.rs`, and (via `tauri.e2e.conf.json`) grants `wdio:default`.
+Opt-in only. It pulls in `tauri-plugin-wdio` and `tauri-plugin-wdio-webdriver` and registers them in `lib.rs`. The `tauri.e2e.conf.json` overlay grants `wdio:default` and exposes the global Tauri API for WDIO's window commands.
 
 Frontend: `VITE_E2E=1` loads `@wdio/tauri-plugin`. `bun run build:e2e:app` sets that.
 

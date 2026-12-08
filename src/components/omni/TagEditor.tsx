@@ -91,7 +91,7 @@ export function TagEditor({
   };
 
   return (
-    <OmniEditorChrome title={t("omni.editor.tagTitle")} onConfirm={() => { onConfirm(); }} onCancel={onCancel} hint={<><span><ShortcutHint hint="Enter" variant="inline" /> {t("omni.editor.tagAdds")}</span><span><ShortcutHint hint="⇧Enter" variant="inline" /> {t("omni.editor.tagExcludes")}</span><span><ShortcutHint hint="Tab" variant="inline" /> {t("omni.editor.tagTab")}</span></>}>
+    <OmniEditorChrome title={t("omni.editor.tagTitle")} onConfirm={() => { onConfirm(); }} hint={<><span><ShortcutHint hint="Enter" variant="inline" /> {t("omni.editor.tagAdds")}</span><span><ShortcutHint hint="⇧Enter" variant="inline" /> {t("omni.editor.tagExcludes")}</span><span><ShortcutHint hint="Tab" variant="inline" /> {t("omni.editor.tagTab")}</span></>}>
       <input
         ref={inputRef}
         className="input omni-tag-search"

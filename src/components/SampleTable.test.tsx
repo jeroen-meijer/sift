@@ -85,12 +85,12 @@ describe("SampleTable", () => {
     vi.clearAllMocks();
   });
 
-  it("renders an em dash for a missing BPM or key, the way the design does", () => {
+  it("shows a hyphen when BPM or key is unknown", () => {
     renderTable({
       samples: [sample({ bpm: null, key_name: null })],
       hiddenColumns: new Set(["date_added", "date_created"]),
     });
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.getAllByText("-")).toHaveLength(2);
   });
 
   it("shows the Splice icon when catalog_source is splice", () => {

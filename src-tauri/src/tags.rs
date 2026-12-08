@@ -244,7 +244,7 @@ pub fn delete_tag(conn: &mut SqliteConnection, id: i64, cascade: bool) -> AppRes
 
     if child_count > 0 && !cascade {
         return Err(AppError::msg(
-            "tag has children; pass cascade=true to delete them",
+            "This tag has child tags. Confirm that you want to delete them too.",
         ));
     }
 
@@ -275,6 +275,13 @@ pub struct TagAssignmentChange {
     tag_id: i32,
     before: Association,
     after: Association,
+}
+
+#[cfg(feature = "native-browser")]
+impl TagAssignmentChange {
+    pub(crate) fn sample_id(&self) -> i64 {
+        id_to_i64(self.sample_id)
+    }
 }
 
 fn association(conn: &mut SqliteConnection, sample: i32, tag: i32) -> AppResult<Association> {

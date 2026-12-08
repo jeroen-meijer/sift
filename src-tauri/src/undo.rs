@@ -14,6 +14,7 @@ const MAX_STACK: usize = 100;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UndoAction {
+    Batch(Vec<Self>),
     Favorite {
         id: i64,
         before: bool,
@@ -45,6 +46,42 @@ pub enum UndoAction {
     },
 }
 
+pub enum SampleEdit {
+    Favorite(bool),
+    Bpm(Option<f64>),
+    Key(Option<String>),
+    Type(Option<String>),
+    Tags(Vec<tags::TagAssignmentEdit>),
+}
+
+#[cfg(feature = "native-browser")]
+impl UndoAction {
+    pub fn samples(&self) -> Vec<i64> {
+        let mut ids = Vec::new();
+        self.collect_sample_ids(&mut ids);
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    fn collect_sample_ids(&self, ids: &mut Vec<i64>) {
+        match self {
+            Self::Batch(changes) => {
+                for change in changes {
+                    change.collect_sample_ids(ids);
+                }
+            }
+            Self::TagAssignments { changes } => {
+                ids.extend(changes.iter().map(tags::TagAssignmentChange::sample_id));
+            }
+            Self::Favorite { id, .. }
+            | Self::Bpm { id, .. }
+            | Self::Key { id, .. }
+            | Self::SampleType { id, .. } => ids.push(*id),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct UndoStack {
     undo: VecDeque<UndoAction>,
@@ -52,6 +89,89 @@ pub struct UndoStack {
 }
 
 impl UndoStack {
+    pub fn edit(
+        &mut self,
+        conn: &mut SqliteConnection,
+        ids: &[i64],
+        edit: SampleEdit,
+    ) -> AppResult<()> {
+        let changes = conn.immediate_transaction(|conn| {
+            let mut changes = Vec::new();
+            for &id in ids {
+                let before = samples::sample_meta_snapshot_full(conn, id)?;
+                match &edit {
+                    SampleEdit::Favorite(value) => samples::set_sample_favorite(conn, id, *value)?,
+                    SampleEdit::Bpm(value) => samples::set_sample_bpm(conn, id, *value)?,
+                    SampleEdit::Key(value) => samples::set_sample_key(conn, id, value.as_deref())?,
+                    SampleEdit::Type(value) => {
+                        samples::set_sample_type(conn, id, value.as_deref())?;
+                    }
+                    SampleEdit::Tags(edits) => {
+                        let tag_changes = tags::edit_sample_tags(conn, ids, edits)?;
+                        return Ok(if tag_changes.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![UndoAction::TagAssignments {
+                                changes: tag_changes,
+                            }]
+                        });
+                    }
+                }
+                let after = samples::sample_meta_snapshot_full(conn, id)?;
+                let action = match edit {
+                    SampleEdit::Favorite(_) if before.favorite != after.favorite => {
+                        UndoAction::Favorite {
+                            id,
+                            before: before.favorite,
+                            after: after.favorite,
+                        }
+                    }
+                    SampleEdit::Bpm(_)
+                        if before.bpm != after.bpm || before.bpm_source != after.bpm_source =>
+                    {
+                        UndoAction::Bpm {
+                            id,
+                            before: before.bpm,
+                            before_source: before.bpm_source,
+                            after: after.bpm,
+                            after_source: after.bpm_source,
+                        }
+                    }
+                    SampleEdit::Key(_)
+                        if before.key != after.key || before.key_source != after.key_source =>
+                    {
+                        UndoAction::Key {
+                            id,
+                            before: before.key,
+                            before_source: before.key_source,
+                            after: after.key,
+                            after_source: after.key_source,
+                        }
+                    }
+                    SampleEdit::Type(_)
+                        if before.sample_type != after.sample_type
+                            || before.sample_type_source != after.sample_type_source =>
+                    {
+                        UndoAction::SampleType {
+                            id,
+                            before: before.sample_type,
+                            before_source: before.sample_type_source,
+                            after: after.sample_type,
+                            after_source: after.sample_type_source,
+                        }
+                    }
+                    _ => continue,
+                };
+                changes.push(action);
+            }
+            Ok::<_, crate::error::AppError>(changes)
+        })?;
+        if !changes.is_empty() {
+            self.push(UndoAction::Batch(changes));
+        }
+        Ok(())
+    }
+
     pub fn push(&mut self, action: UndoAction) {
         self.undo.push_back(action);
         while self.undo.len() > MAX_STACK {
@@ -116,6 +236,12 @@ impl UndoStack {
 
 fn apply_inverse(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<()> {
     match action {
+        UndoAction::Batch(changes) => conn.immediate_transaction(|conn| {
+            for change in changes.iter().rev() {
+                apply_inverse(conn, change)?;
+            }
+            Ok(())
+        }),
         UndoAction::Favorite { id, before, .. } => samples::set_sample_favorite(conn, *id, *before),
         UndoAction::TagAssignments { changes } => tags::restore_tag_changes(conn, changes, false),
         UndoAction::Bpm {
@@ -141,6 +267,12 @@ fn apply_inverse(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<
 
 fn apply_forward(conn: &mut SqliteConnection, action: &UndoAction) -> AppResult<()> {
     match action {
+        UndoAction::Batch(changes) => conn.immediate_transaction(|conn| {
+            for change in changes {
+                apply_forward(conn, change)?;
+            }
+            Ok(())
+        }),
         UndoAction::Favorite { id, after, .. } => samples::set_sample_favorite(conn, *id, *after),
         UndoAction::TagAssignments { changes } => tags::restore_tag_changes(conn, changes, true),
         UndoAction::Bpm {

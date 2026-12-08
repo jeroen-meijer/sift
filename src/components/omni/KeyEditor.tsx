@@ -65,7 +65,7 @@ export function KeyEditor({
   const countFor = (pc: number) => rootCounts[pc] ?? 0;
 
   return (
-    <OmniEditorChrome title={t("omni.editor.keyTitle")} onConfirm={onConfirm} onCancel={onCancel}>
+    <OmniEditorChrome title={t("omni.editor.keyTitle")} onConfirm={onConfirm}>
       <div className="omni-key-row">
         <input
           ref={inputRef}

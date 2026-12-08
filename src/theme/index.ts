@@ -1,4 +1,4 @@
-export const THEMES = ["cobalt", "nocturne", "ink", "graphite", "snow"] as const;
+export const THEMES = ["cobalt", "cobalt-oled", "nocturne", "ink", "graphite", "snow"] as const;
 export type ThemeId = (typeof THEMES)[number];
 
 export const DEFAULT_THEME: ThemeId = "cobalt";

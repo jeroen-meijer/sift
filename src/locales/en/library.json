@@ -2,7 +2,7 @@
   "sidebar": {
     "title": "Library",
     "folders": "Folders",
-    "noRoots": "No libraries yet.\nFolders you add appear here.",
+    "noRoots": "Add a folder to start your library.",
     "addRoot": "Add library…",
     "collapseRoot": "Collapse",
     "expandRoot": "Expand",
@@ -33,7 +33,7 @@
     "loading": "Loading samples…",
     "empty": {
       "title": "No samples match",
-      "body": "Remove a filter chip, or widen the BPM range.",
+      "body": "Try a different search or remove a filter.",
       "count_one": "{{formatted}} file is indexed.",
       "count_other": "{{formatted}} files are indexed."
     },
@@ -46,7 +46,7 @@
   "selection": {
     "count_one": "{{count}} sample selected",
     "count_other": "{{count}} samples selected",
-    "keys": "⇧ range · ⌘ toggle",
+    "keys": "Shift selects a range. Command toggles a row.",
     "drag_one": "Drag to your DAW to copy the file",
     "drag_other": "Drag to your DAW to copy all {{count}} files"
   },
@@ -55,16 +55,16 @@
     "fileMissing": "File missing",
     "missing": {
       "title": "Sift can't reach this file",
-      "body": "The path is gone. The volume <0>{{volume}}</0> may be unmounted. Preview and drag-to-DAW are unavailable, but metadata and tags stay in the index until you remove the entry."
+      "body": "The drive <0>{{volume}}</0> may be disconnected. Your tags and edits stay in Sift. Reconnect the drive to play or drag the sample."
     },
     "locate": "Locate…",
-    "recheckPath": "Re-check path",
+    "recheckPath": "Check again",
     "removeFromLibrary": "Remove from library…",
     "addTag": "Add tag",
     "removeTag": "Remove tag",
-    "noMoreTags": "Every tag is already on this sample.",
+    "noMoreTags": "This sample already has all available tags.",
     "tagFilter": {
-      "placeholder": "Filter taxonomy…",
+      "placeholder": "Find a tag",
       "empty": "No matching tags"
     },
     "resizeWave": "Resize the waveform",
@@ -88,9 +88,9 @@
     "previewGain": "Preview gain",
     "hint": {
       "playStart": "play from start",
-      "pause": "pause / resume",
+      "pause": "pause or resume",
       "freeTime": "free time",
-      "zeroCross": "zero-crossing"
+      "zeroCross": "zero crossing"
     },
     "autoPreview": "Auto-preview",
     "outputDevice": "Preview output",
@@ -100,21 +100,21 @@
     "label": "Waveform",
     "selectionStart": "Selection start",
     "selectionEnd": "Selection end",
-    "clipHint": "{{span}} · {{secs}} s · drag out = clip",
-    "clipHintNoBpm": "{{secs}} s · drag out = clip",
-    "clipPending": "{{span}} · {{secs}} s",
+    "clipHint": "{{span}} ({{secs}} s). Drag to copy the clip.",
+    "clipHintNoBpm": "{{secs}} s. Drag to copy the clip.",
+    "clipPending": "{{span}} ({{secs}} s)",
     "clipPendingNoBpm": "{{secs}} s"
   },
   "removeRoot": {
     "title": "Remove this library folder?",
-    "body_one": "Sift forgets the <0>{{formatted}} sample</0> under it, with its tags, overrides, and favorites.",
-    "body_other": "Sift forgets the <0>{{formatted}} samples</0> under it, with their tags, overrides, and favorites.",
-    "safe": "Nothing on disk is touched. Re-add the folder later to index it again, but the tags do not come back.",
+    "body_one": "Sift removes <0>{{formatted}} sample</0> from your library along with its tags, edits, and favorite status.",
+    "body_other": "Sift removes <0>{{formatted}} samples</0> from your library along with their tags, edits, and favorite status.",
+    "safe": "Your audio files stay on disk. If you add the folder again, Sift treats its files as new samples.",
     "confirm": "Remove library folder"
   },
   "recovery": {
-    "title": "Your library couldn't be opened",
-    "body": "Sift couldn't open your library, so it saved a copy and started a new empty one.",
+    "title": "Could not open your library",
+    "body": "Sift backed up your library and started a new one.",
     "backupIntro": "Your audio files are still on disk. Tags, favorites, and edits are in the backup:",
     "copyError": "Copy error details",
     "continue": "Use empty library",
@@ -122,14 +122,14 @@
   },
   "overlapFolder": {
     "title": "Can't add this folder",
-    "bodyNested": "You can't add folder \"{{newName}}\" to your library because \"{{existingName}}\" already contains that folder.",
-    "bodyContains": "You can't add folder \"{{newName}}\" to your library because it contains \"{{existingName}}\", which is already in your library.",
+    "bodyNested": "\"{{existingName}}\" already includes \"{{newName}}\".",
+    "bodyContains": "\"{{newName}}\" contains \"{{existingName}}\", which is already in your library.",
     "ok": "OK"
   },
   "removeMissing": {
     "title_one": "Remove {{count}} missing sample?",
     "title_other": "Remove {{count}} missing samples?",
-    "body": "Its index entry, tags and overrides are deleted. If the file comes back at the same path later it is indexed as a new sample.",
+    "body": "Sift removes the missing files from your library along with their tags and edits. Files that come back are added as new samples.",
     "others_one": "{{count}} other sample is currently missing.",
     "others_other": "{{count}} other samples are currently missing.",
     "removeAll": "Remove all missing…",
@@ -138,9 +138,9 @@
   "askIndex": {
     "title_one": "{{count}} new file appeared",
     "title_other": "{{count}} new files appeared",
-    "hint": "You can keep browsing while this waits.",
-    "queued_one": "{{count}} folder queued behind it.",
-    "queued_other": "{{count}} folders queued behind it.",
+    "hint": "You can keep browsing before you decide.",
+    "queued_one": "{{count}} more folder to review.",
+    "queued_other": "{{count}} more folders to review.",
     "index": "Index",
     "skip": "Skip",
     "indexAll": "Index all",
@@ -156,7 +156,7 @@
     "varies": "varies",
     "round": "Round to whole numbers",
     "clear": "Clear BPM",
-    "noDuration": "Sift needs the sample's length to work this out."
+    "noDuration": "Sift needs the sample length to calculate BPM."
   },
   "setKey": {
     "title": "Set key",
@@ -168,9 +168,9 @@
   },
   "tagsDialog": {
     "title": "Add or remove tags",
-    "body_one": "Ticked tags are on the selected sample.",
-    "body_other": "Ticked tags are on every one of the {{count}} selected samples.",
-    "filterPlaceholder": "Filter taxonomy…",
+    "body_one": "Checked tags are on the selected sample.",
+    "body_other": "Checked tags are on all {{count}} selected samples.",
+    "filterPlaceholder": "Find a tag",
     "apply": "Apply"
   },
   "results": {

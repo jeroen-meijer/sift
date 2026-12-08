@@ -91,7 +91,7 @@ export function BpmEditor({
   const sliderHigh = value.max ?? HIST_HI;
 
   return (
-    <OmniEditorChrome title="BPM" onConfirm={onConfirm} onCancel={onCancel}>
+    <OmniEditorChrome title="BPM" onConfirm={onConfirm}>
       <div className="omni-bpm-fields">
         <label><span>{t("omni.editor.tempoLabel")}</span>
         <input
