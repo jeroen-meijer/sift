@@ -1,0 +1,11 @@
+[workspace]
+members = ["app", "engine"]
+default-members = ["app"]
+resolver = "3"
+
+[workspace.package]
+version = "0.5.3"
+
+[profile.release]
+lto = "thin"
+strip = true

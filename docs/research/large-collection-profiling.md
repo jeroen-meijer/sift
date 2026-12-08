@@ -1,6 +1,6 @@
-# Large collection profiling V3: UI performance implementation spec
+# Historical profiling of the webview version
 
-This doc turns an earlier profiling pass and a profile run (`logs/sift-profile.log`, ~18:47 to 19:00 on 2026-09-22) into ordered work items. The previous pass recorded what shipped. This one replaces its "Build next" plan.
+These measurements and proposed changes apply to the September 2026 webview build. Current commands and profiling instructions are in [Testing](../reference/testing.md).
 
 Test machine: M2 Max, 12 cores, 32 GB. Library: 20 439 samples, 2 817 distinct folders, 13 986 peakfiles (272 MB on disk). 98 % of files are under 60 s. 183 are over 1 min; 3 are over 10 min (longest 38 min).
 
@@ -104,24 +104,24 @@ What the log shows:
 
 | # | Cause | Where |
 | --- | --- | --- |
-| 1 | All commands sync, so they run on the main thread | [commands/mod.rs](../../src-tauri/src/commands/mod.rs) |
-| 1a | `folder_tree` loads all 20k `(root_id, parent_path, path)` rows; `path` unused | [library.rs:118](../../src-tauri/src/library.rs#L118) |
-| 1b | `refresh_availability_for_paths` runs `stat` inside `with_conn` | [samples.rs:535](../../src-tauri/src/samples.rs#L535) |
-| 1c | `prefetch_decode` decodes 4 files while holding the `decode_cache` lock | [commands/mod.rs:534](../../src-tauri/src/commands/mod.rs#L534) |
-| 1d | Profile log: unbuffered write + `flush()` + `eprintln!` per line, one mutex shared with 4 workers | [profile_log.rs:80](../../src-tauri/src/profile_log.rs#L80) |
-| 1e | One `Mutex<SqliteConnection>` for UI reads, 4 workers and the watcher | [db/mod.rs:80](../../src-tauri/src/db/mod.rs#L80) |
-| 2 | `analysis-progress` handler sets state in `App` | [App.tsx:127](../../src/components/App.tsx#L127) |
-| 2a | `setPlayhead` on every rAF in `LibraryView` | [LibraryView.tsx:297](../../src/components/LibraryView.tsx#L297) |
-| 2b | `library-changed` calls `bump()`, which refetches stats, tree, tags, full list | [App.tsx:104](../../src/components/App.tsx#L104) |
-| 2c | Every favorite / BPM / key / tag edit calls `reload`, which refetches list and tree | [LibraryView.tsx](../../src/components/LibraryView.tsx) `toggleFavorite`, `runAction`, `setBpmOn` |
-| 2d | `FolderSidebar` renders all 2 817 folders, not memoized | [FolderSidebar.tsx](../../src/components/FolderSidebar.tsx) |
-| 3 | Row keyed by index; canvas unmounted whenever peaks are null; `clientWidth` + 2 × `getComputedStyle` per paint | [SampleTable.tsx](../../src/components/SampleTable.tsx), [RowWaveform.tsx:61](../../src/components/RowWaveform.tsx#L61) |
-| 3a | Prefetch effect builds `new Map(samples.map(...))` over the whole list on every range change | [SampleTable.tsx:229](../../src/components/SampleTable.tsx#L229) |
-| 3b | `PeakData` sent as JSON, ~50 KB per row, stored as JS `number[]` | [peaks.rs:32](../../src-tauri/src/audio/peaks.rs#L32), [ipc.ts:70](../../src/lib/ipc.ts#L70) |
-| 4 | `decode_file` grows `Vec<f32>` with no reserve | [decode.rs:98](../../src-tauri/src/audio/decode.rs#L98) |
-| 4a | Mono copies: `detect_loop_or_oneshot`, `HeuristicAnalyzer`, `mix_to_mono` (peaks), plus stratum's own `samples.to_vec()` | [analyze/mod.rs:262](../../src-tauri/src/analyze/mod.rs#L262), [peaks.rs](../../src-tauri/src/audio/peaks.rs) |
+| 1 | All commands sync, so they run on the main thread | [commands/mod.rs](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/commands/mod.rs) |
+| 1a | `folder_tree` loads all 20k `(root_id, parent_path, path)` rows; `path` unused | [library.rs:118](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/library.rs#L118) |
+| 1b | `refresh_availability_for_paths` runs `stat` inside `with_conn` | [samples.rs:535](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/samples.rs#L535) |
+| 1c | `prefetch_decode` decodes 4 files while holding the `decode_cache` lock | [commands/mod.rs:534](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/commands/mod.rs#L534) |
+| 1d | Profile log: unbuffered write + `flush()` + `eprintln!` per line, one mutex shared with 4 workers | [profile_log.rs:80](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/profile_log.rs#L80) |
+| 1e | One `Mutex<SqliteConnection>` for UI reads, 4 workers and the watcher | [db/mod.rs:80](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/db/mod.rs#L80) |
+| 2 | `analysis-progress` handler sets state in `App` | [App.tsx:127](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/App.tsx#L127) |
+| 2a | `setPlayhead` on every rAF in `LibraryView` | [LibraryView.tsx:297](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/LibraryView.tsx#L297) |
+| 2b | `library-changed` calls `bump()`, which refetches stats, tree, tags, full list | [App.tsx:104](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/App.tsx#L104) |
+| 2c | Every favorite / BPM / key / tag edit calls `reload`, which refetches list and tree | [LibraryView.tsx](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/LibraryView.tsx) `toggleFavorite`, `runAction`, `setBpmOn` |
+| 2d | `FolderSidebar` renders all 2 817 folders, not memoized | [FolderSidebar.tsx](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/FolderSidebar.tsx) |
+| 3 | Row keyed by index; canvas unmounted whenever peaks are null; `clientWidth` + 2 × `getComputedStyle` per paint | [SampleTable.tsx](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/SampleTable.tsx), [RowWaveform.tsx:61](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/RowWaveform.tsx#L61) |
+| 3a | Prefetch effect builds `new Map(samples.map(...))` over the whole list on every range change | [SampleTable.tsx:229](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/components/SampleTable.tsx#L229) |
+| 3b | `PeakData` sent as JSON, ~50 KB per row, stored as JS `number[]` | [peaks.rs:32](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/audio/peaks.rs#L32), [ipc.ts:70](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src/lib/ipc.ts#L70) |
+| 4 | `decode_file` grows `Vec<f32>` with no reserve | [decode.rs:98](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/audio/decode.rs#L98) |
+| 4a | Mono copies: `detect_loop_or_oneshot`, `HeuristicAnalyzer`, `mix_to_mono` (peaks), plus stratum's own `samples.to_vec()` | [analyze/mod.rs:262](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/analyze/mod.rs#L262), [peaks.rs](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/audio/peaks.rs) |
 | 4b | stratum-dsp STFT over the full file (38 min ≈ 196k frames × 1 025 bins × 4 B ≈ 800 MB) | `stratum_dsp::analyze_audio` |
-| 4c | `DecodeCache` capped at 16 entries, not bytes | [decode_cache.rs:15](../../src-tauri/src/audio/decode_cache.rs#L15) |
+| 4c | `DecodeCache` capped at 16 entries, not bytes | [decode_cache.rs:15](https://github.com/jeroen-meijer/sift/blob/30897ac19c2ab6f80e96573fb92b4efe194cdb3e/src-tauri/src/audio/decode_cache.rs#L15) |
 
 ---
 

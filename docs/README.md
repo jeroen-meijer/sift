@@ -9,12 +9,11 @@ How Sift docs are laid out, named, and maintained. Agents and humans follow this
 | [spec.md](spec.md) | Living product rules |
 | [decisions.md](decisions.md) | Requirements Q&A history |
 | [known-issues.md](known-issues.md) | Open bugs and dogfood notes |
-| [reference/](reference/) | Durable how-to and facts (stack, localization, taxonomy, [testing](reference/testing.md), [commits and pull requests](reference/commits-and-pull-requests.md)) |
+| [reference/](reference/) | Durable how-to and facts (stack, taxonomy, [testing](reference/testing.md), [commits and pull requests](reference/commits-and-pull-requests.md)) |
 | [research/](research/) | Investigations and evidence; distill into spec/reference/decisions when settled |
-| [plans/](plans/) | Historical v1 phase plan |
 | [design/](design/) | Claude Design export and visual gaps |
 
-App icon and logo sources: [`assets/brand/`](../assets/brand/README.md). Generated platform icons: `src-tauri/icons/`.
+App icon and logo sources: [`assets/brand/`](../assets/brand/README.md). Platform icons are bundled from the same directory.
 
 Root of the repo keeps user-facing and contributor markdown only: `README.md`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`, `CONTRIBUTING.md`, and `SECURITY.md`. Do not add other root markdown.
 
@@ -87,19 +86,18 @@ Agent entrypoints (pointers only; do not copy this section elsewhere):
 After you edit markdown under `docs/`, root `*.md`, or `assets/**/*.md`, run:
 
 ```bash
-bun run docs:check
+just check-docs
 ```
 
-That gate is also part of `bun run preflight` and CI. It runs three checks:
+That gate is also part of `just check` and CI. It runs two checks:
 
 1. [`tool/check-docs.ts`](../tool/check-docs.ts): internal links and heading anchors, no YAML frontmatter under `docs/`, kebab-case filenames (see [Naming](#naming)), and path hygiene from [Repo hygiene](#repo-hygiene).
-2. [`tool/check-i18n.ts`](../tool/check-i18n.ts) (`bun run i18n:check`): locale string VALUES against [reference/terminology.yaml](reference/terminology.yaml). Hard-ban hits fail; soft-ban hits warn only.
-3. `markdownlint-cli2`: code-fence languages, heading and list shape. Config: [`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc).
+2. `markdownlint-cli2`: code-fence languages, heading and list shape. Config: [`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc).
 
 External http(s) links are a separate, optional check (needs the network, and some sites block scripted requests):
 
 ```bash
-bun run docs:links
+just check-links
 ```
 
 That runs [`tool/check-links.ts`](../tool/check-links.ts).

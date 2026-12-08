@@ -4,7 +4,7 @@ name: Publish Release
 # (./tool/prepare_release.sh), or via workflow_dispatch retry.
 # Optional: squash-merge of a release-labeled PR (prepare_release.sh --pr).
 # Do not trigger on tag push: the pipeline creates the version tag after success.
-# Each release ships hand installers, updater payloads (.sig / .app.tar.gz), and latest.json.
+# Each release ships macOS disk images and a Windows installer.
 on:
   push:
     branches: [main]
@@ -47,9 +47,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/setup-bun-deps
+      - uses: taiki-e/install-action@just
+
       - name: Run release sanity checks
         id: verify
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_EVENT: ${{ github.event_name }}
           RELEASE_MERGED: ${{ github.event.pull_request.merged }}
           RELEASE_PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
@@ -69,15 +73,12 @@ jobs:
           - label: macOS-aarch64
             os: macos-latest
             rust_target: aarch64-apple-darwin
-            updater_arch: aarch64
           - label: macOS-x64
             os: macos-latest
             rust_target: x86_64-apple-darwin
-            updater_arch: x64
           - label: Windows
             os: windows-latest
             rust_target: ""
-            updater_arch: ""
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout release commit
@@ -85,17 +86,13 @@ jobs:
         with:
           ref: ${{ needs.verify-release.outputs.sha }}
 
-      - name: Setup Bun dependencies
-        uses: ./.github/actions/setup-bun-deps
-
-      - name: Setup Rust for Tauri
-        uses: ./.github/actions/setup-rust-tauri
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
         with:
           cache-key: ${{ matrix.label }}
           targets: ${{ matrix.rust_target }}
 
-      - name: Sync version from package.json
-        run: bun tool/sync-version.ts
+      - uses: taiki-e/install-action@just
 
       - name: Setup Apple signing
         if: runner.os == 'macOS'
@@ -107,55 +104,27 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
 
-      - name: Build Tauri app
+      - name: Build macOS disk image
+        if: runner.os == 'macOS'
         env:
           RUST_TARGET: ${{ matrix.rust_target }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Only pass these when secrets exist. An empty APPLE_SIGNING_IDENTITY
-          # makes Tauri run `codesign` with identity "" and fail the bundle.
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            echo "error: TAURI_SIGNING_PRIVATE_KEY secret is required for updater signatures" >&2
-            exit 1
-          fi
-          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            unset APPLE_SIGNING_IDENTITY
-          fi
-          if [ -z "${APPLE_API_ISSUER:-}" ]; then
-            unset APPLE_API_ISSUER
-          fi
-          if [ -z "${APPLE_API_KEY:-}" ]; then
-            unset APPLE_API_KEY
-          fi
-          if [ -n "${RUST_TARGET:-}" ]; then
-            bun run tauri build --target "$RUST_TARGET"
-          else
-            bun run tauri build
-          fi
+        run: just package-macos "$RUST_TARGET"
 
-      - name: Stage release assets
-        env:
-          RUST_TARGET: ${{ matrix.rust_target }}
-          UPDATER_ARCH: ${{ matrix.updater_arch }}
-        shell: bash
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
         run: |
-          set -euo pipefail
-          if [ -n "${RUST_TARGET:-}" ]; then
-            bundle="src-tauri/target/${RUST_TARGET}/release/bundle"
-          else
-            bundle="src-tauri/target/release/bundle"
-          fi
-          if [ -n "${UPDATER_ARCH:-}" ]; then
-            ./tool/stage_release_assets.sh "$bundle" release-assets "$UPDATER_ARCH"
-          else
-            ./tool/stage_release_assets.sh "$bundle" release-assets
-          fi
+          if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'))) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: just package-windows
 
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
@@ -201,37 +170,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bun tool/finish_github_release.ts \
-            --version "${{ needs.verify-release.outputs.version }}" \
-            --sha "${{ needs.verify-release.outputs.sha }}" \
-            --assets-dir release-assets
-
-  tag-release:
-    name: Tag release commit
-    needs: [verify-release, desktop, release]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Create and push version tag
-        run: |
-          VERSION="${{ needs.verify-release.outputs.version }}"
-          SHA="${{ needs.verify-release.outputs.sha }}"
-          short_sha() { printf '%.7s' "$1"; }
-          git config user.name github-actions[bot]
-          git config user.email github-actions[bot]@users.noreply.github.com
-
-          REMOTE_SHA="$(git ls-remote --tags origin "refs/tags/${VERSION}" | awk '{print $1}' | head -1 || true)"
-          if [ -n "$REMOTE_SHA" ]; then
-            if [ "$REMOTE_SHA" != "$SHA" ]; then
-              echo "error: tag $VERSION on origin points to $(short_sha "$REMOTE_SHA"), expected $(short_sha "$SHA")"
-              exit 1
-            fi
-            echo "Tag $VERSION already on origin at $(short_sha "$SHA")"
-            exit 0
-          fi
-
-          git tag "$VERSION" "$SHA"
-          git push origin "refs/tags/${VERSION}"
+            "${{ needs.verify-release.outputs.version }}" \
+            "${{ needs.verify-release.outputs.sha }}" \
+            release-assets

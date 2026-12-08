@@ -20,7 +20,7 @@ Bug fixes, changes that fit the product, and docs that help users or contributor
 
 - Keep each PR to one clear change.
 - Title, body, types, scopes, and how we land on `main`: [docs/reference/commits-and-pull-requests.md](docs/reference/commits-and-pull-requests.md) (and the GitHub PR template).
-- Say what you changed and how you checked it (manual steps, `bun run preflight`, or targeted tests).
+- Say what you changed and how you checked it (manual steps, `just check`, or targeted tests).
 - Match the style already in the repo. When you extend something, leave it looking like one design, not a bolt-on.
 - Update `CHANGELOG.md` → `## Upcoming` for user-visible work.
 
@@ -34,11 +34,11 @@ The change should help Sift. Describe it clearly and say how you verified it. I 
 
 ## Getting started
 
-You need Bun, Rust nightly (`src-tauri/rust-toolchain.toml`), and on macOS the Xcode Command Line Tools.
+You need `just`, Bun, Rust nightly (`rust-toolchain.toml`), and on macOS the Xcode Command Line Tools.
 
 ```bash
-bun install
-bun run tauri:dev
+just setup
+just run
 ```
 
 Add a sample folder in the app, then browse and play.
@@ -46,10 +46,10 @@ Add a sample folder in the app, then browse and play.
 Before you push or open a PR:
 
 ```bash
-bun run preflight
+just check
 ```
 
-That runs the same checks as CI here: Rust fmt, clippy, nextest, ESLint, `tsc`, Vitest, and docs checks (`bun run docs:check`). Browser E2E: `bun run test:e2e:browser`. Full testing map: [docs/reference/testing.md](docs/reference/testing.md).
+That runs formatting, Clippy, Rust tests, release tool tests, and docs checks. See [Testing](docs/reference/testing.md) for the desktop smoke test.
 
 More detail for agents and maintainers: [AGENTS.md](AGENTS.md). Docs map: [docs/README.md](docs/README.md). Product behavior: [docs/spec.md](docs/spec.md).
 

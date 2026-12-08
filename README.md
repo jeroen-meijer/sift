@@ -17,6 +17,8 @@
   <a href="https://github.com/jeroen-meijer/sift/releases/latest/download/Sift_Windows_x64-setup.exe"><img alt="Download" src="https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white" /></a>
 </p>
 
+Upgrading from Sift 0.5.x? Download and install the new version from the buttons above. Sift opens your existing sample library after the upgrade.
+
 <p align="center">
   <img src="assets/screenshot.png" alt="Sift screenshot" width="900" />
 </p>
@@ -24,14 +26,11 @@
 > [!WARNING]
 > This project is a work in progress. While it is functional and ready to test, expect bugs and missing features. I am not responsible for any damage to your data that may be caused by this software.
 
-> [!NOTE]
-> Built mostly with AI agents. I'm a developer myself, but Tauri and web aren't my usual stack, and I like to use whatever helps me ship tools I want to exist. While I'm not looking for criticism on agent-assisted code, any bug reports, ideas and feedback to improve Sift are more than welcome.
-
 ## Features
 
 - 📁 **Browse:** Large local libraries across multiple folders
 - 🎧 **Preview:** Instantly listen to samples while you browse
-- 🔎 **Search:** Name, tags, BPM, key, type, and folder *(⚠️ Work in progress)*
+- 🔎 **Search:** Name, tags, BPM, key, type, and folder
 - 🖱️ **Drag:** Full files or a waveform clip into a DAW
 - 🏷️ **Tag:** Favorite or tag samples, and create custom tags
 - 🎼 **Analyze:** BPM, key, loop/one-shot, suggested tags in the background
@@ -40,11 +39,10 @@
 
 ## Build from source
 
-Needs Bun, Rust nightly, and Xcode Command Line Tools on macOS.
+Install Rust and the Xcode Command Line Tools on macOS, or the Rust MSVC toolchain on Windows. The repo pins the Rust version. Install `just` to run the repo commands and Bun for contributor checks.
 
 ```bash
-bun install
-bun run tauri:dev
+just run
 ```
 
 Add a sample folder, then browse and play.
