@@ -336,6 +336,7 @@ impl Browser {
             return;
         };
         let previous_density = self.workspace.row_density;
+        let previous_subtitles = self.workspace.compact_subtitles;
         let result = settings.show(
             ctx,
             &mut self.workspace,
@@ -351,10 +352,11 @@ impl Browser {
                 self.library.samples.len(),
             ),
         );
-        if self.workspace.row_density != previous_density
+        if (self.workspace.row_density != previous_density
+            || self.workspace.compact_subtitles != previous_subtitles)
             && let Err(error) = self.workspace.save()
         {
-            self.notice = Some(format!("Could not save sample row height: {error}"));
+            self.notice = Some(format!("Could not save appearance settings: {error}"));
         }
         if result.device_changed {
             self.media.cancel_play();
@@ -1958,6 +1960,7 @@ impl eframe::App for Browser {
             spectral: self.workspace.transport.colored_waveforms,
             filters: &self.workspace.filters,
             density: self.workspace.row_density,
+            compact_subtitles: self.workspace.compact_subtitles,
             search: self
                 .displayed_query
                 .as_ref()

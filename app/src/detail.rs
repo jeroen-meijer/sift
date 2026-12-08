@@ -276,7 +276,13 @@ impl Detail<'_> {
             .x;
         let gain_label = format!(
             "{}{:.1} dB",
-            if gain.is_sign_negative() { "−" } else { "" },
+            if gain < 0. {
+                "−"
+            } else if gain > 0. {
+                "+"
+            } else {
+                ""
+            },
             gain.abs()
         );
         chrome::text(
@@ -414,14 +420,24 @@ fn gain_slider(ui: &mut Ui, rect: Rect, gain: f32) -> f32 {
         ui.scope_id().with("preview gain"),
         egui::Sense::click_and_drag(),
     );
+    let track = rect.shrink2(vec2(6., 0.));
+    let unity_x = track.left() + track.width() * (60. / 72.);
+    let reset = response.double_clicked()
+        || (response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Home)));
     let mut gain = gain;
-    if (response.dragged() || response.clicked())
+    if reset {
+        gain = 0.;
+    } else if (response.dragged() || response.clicked())
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let fraction = ((pointer.x - rect.left()) / rect.width()).clamp(0., 1.);
-        gain = -60. + fraction * 72.;
+        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0., 1.);
+        gain = if (pointer.x - unity_x).abs() <= 2.5 {
+            0.
+        } else {
+            -60. + fraction * 72.
+        };
     }
-    if response.has_focus() {
+    if response.has_focus() && !reset {
         if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
             gain += 1.;
         }
@@ -431,15 +447,73 @@ fn gain_slider(ui: &mut Ui, rect: Rect, gain: f32) -> f32 {
     }
     gain = gain.clamp(-60., 12.);
     response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(gain), "Preview gain"));
-    let x = rect.left() + (gain + 60.) / 72. * rect.width();
+    let x = track.left() + (gain + 60.) / 72. * track.width();
     let y = rect.center().y;
-    ui.painter()
-        .hline(rect.x_range(), y, Stroke::new(3., colors.divider));
-    ui.painter().hline(
-        rect.left()..=x,
-        y,
-        Stroke::new(3., colors.accent.gamma_multiply(0.7)),
+    ui.painter().rect_filled(
+        Rect::from_min_max(pos2(track.left(), y - 2.), pos2(track.right(), y + 2.)),
+        2.,
+        colors.divider,
     );
-    ui.painter().circle_filled(pos2(x, y), 6., colors.text);
+    ui.painter().rect_filled(
+        Rect::from_min_max(pos2(track.left(), y - 2.), pos2(x, y + 2.)),
+        2.,
+        colors.accent,
+    );
+    ui.painter().vline(
+        unity_x,
+        y + 6.0..=y + 10.,
+        Stroke::new(1.5, colors.secondary),
+    );
+    ui.painter().circle_filled(
+        pos2(x, y),
+        if response.hovered() || response.dragged() {
+            6.
+        } else {
+            5.
+        },
+        if response.has_focus() {
+            colors.focus
+        } else {
+            colors.text
+        },
+    );
+    response.on_hover_text("Preview volume · Double-click or press Home for 0 dB");
     gain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_volume_snaps_to_unity_and_can_still_reach_boost() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(pos2(20., 20.), vec2(96., 24.));
+        let mut gain = -6.;
+        let mut frame = |time, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| gain = gain_slider(ui, rect, gain),
+            );
+            output.textures_delta.clear();
+            gain
+        };
+        let pointer = |x, pressed| egui::Event::PointerButton {
+            pos: pos2(x, rect.center().y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(0., vec![]);
+        frame(0.1, vec![pointer(98., true)]);
+        assert_eq!(frame(0.2, vec![pointer(98., false)]), 0.);
+        frame(1., vec![pointer(110., true)]);
+        assert_eq!(frame(1.05, vec![pointer(110., false)]), 12.);
+        frame(1.1, vec![pointer(110., true)]);
+        assert_eq!(frame(1.15, vec![pointer(110., false)]), 0.);
+    }
 }

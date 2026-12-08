@@ -1,6 +1,8 @@
 ## Upcoming
 
 - fix(app): resize Full and Compact views beyond their old width and height limits
+- feat(audio): snap preview volume to 0 dB or double-click the slider to reset it
+- feat(settings): hide sample subtitles in Compact view
 
 ## 1.0.2
 

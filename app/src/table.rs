@@ -252,6 +252,7 @@ pub struct Table<'a> {
     pub filters: &'a Filters,
     pub search: &'a str,
     pub density: RowDensity,
+    pub compact_subtitles: bool,
 }
 
 fn filename_matches(filename: &str, tokens: &[&str]) -> Vec<Range<usize>> {
@@ -329,7 +330,8 @@ impl Table<'_> {
     ) -> Option<TableAction> {
         let colors = chrome::palette(ui.ctx());
         let row_height = self.density.height();
-        let caption_split = self.density.caption_split(self.compact);
+        let show_caption = self.compact && self.compact_subtitles;
+        let caption_split = self.density.caption_split(show_caption);
         let query = self.search.to_ascii_lowercase();
         let tokens: Vec<_> = search_tokens(&query).collect();
         let header = Rect::from_min_size(region.min, vec2(region.width(), HEADER_HEIGHT));
@@ -553,7 +555,7 @@ impl Table<'_> {
                                             colors.text,
                                             &filename_matches(&row_data.filename, &tokens),
                                         );
-                                        if self.compact {
+                                        if show_caption {
                                             let folder = self.library.folder(std::path::Path::new(
                                                 &row_data.parent_path,
                                             ));
