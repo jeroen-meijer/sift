@@ -1,0 +1,79 @@
+[package]
+name = "sift-engine"
+version.workspace = true
+description = "Local sample manager for producers"
+authors = ["Jeroen Meijer"]
+edition = "2024"
+license = "MIT"
+readme = "../README.md"
+repository = "https://github.com/jeroen-meijer/sift"
+
+[lib]
+name = "sift_engine"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.20"
+anyhow = "1.0.104"
+chrono = { version = "0.4.45", features = ["serde"] }
+directories = "6.0.0"
+walkdir = "2.5.0"
+globset = "0.4.19"
+symphonia = { version = "0.6.1", features = ["all"] }
+cpal = "0.18.2"
+hound = "3.5.1"
+stratum-dsp = "1.0.0"
+notify = "8.2.0"
+notify-debouncer-full = "0.7.0"
+diesel = { version = "2.2.12", features = ["sqlite", "returning_clauses_for_sqlite_3_35", "chrono"] }
+diesel_migrations = { version = "2.2.0", features = ["sqlite"] }
+libsqlite3-sys = { version = "0.38.2", features = ["bundled"] }
+moodbar-analysis = "0.7.1"
+qos-threads = "0.1.3"
+sha2 = "0.11.0"
+hex = "0.4.3"
+tempfile = "3"
+same-file = "1.0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder"] }
+
+[dev-dependencies]
+criterion = "0.8"
+tempfile = "3"
+
+[[bench]]
+name = "audio_hotpath"
+harness = false
+
+[lints.rust]
+# Denied (not forbid) so platform date-added helpers can use a tiny getattrlist FFI.
+unsafe_code = "deny"
+
+[lints.clippy]
+# https://www.namtao.com/rust-toolkit-2026/
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+needless_pass_by_value = "allow"
+# Large orchestrators (watch loop, analyze batch) stay cohesive; prefer
+# extracting helpers when practical, but do not force 100-line splits.
+too_many_lines = "allow"
+# Diesel row IDs (i32) and library IDs (i64) and audio sizes: use `crate::ids` helpers.
+as_conversions = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+unchecked_time_subtraction = "deny"
+todo = "deny"
+string_slice = "deny"
+panic_in_result_fn = "deny"
+panic = "deny"
+exit = "deny"

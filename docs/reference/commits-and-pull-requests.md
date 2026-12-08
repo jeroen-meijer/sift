@@ -1,6 +1,6 @@
 # Commits and pull requests
 
-How to title commits and pull requests in this repo. Agents and humans follow this file. Product release notes live in [CHANGELOG.md](../../CHANGELOG.md) → `## Upcoming` (see [AGENTS.md](../../AGENTS.md#changelog--release)).
+How to title commits and pull requests in this repo. Agents and humans follow this file. Product release notes live in [CHANGELOG.md](../../CHANGELOG.md) → `## Upcoming` (see [AGENTS.md](../../AGENTS.md#changelog-and-release)).
 
 ## Workflow
 
@@ -8,7 +8,7 @@ Default branch is `main`. Land work by pushing to `main` or opening a pull reque
 
 This repo has no `develop` trunk and no required `feature/` / `release/` / `hotfix/` branch naming.
 
-Releases usually run on `main` via `./tool/prepare_release.sh X.Y.Z`. With `--pr`, that script opens a short-lived `chore/release-X.Y.Z` branch and a PR into `main` so CI can gate the bump.
+Releases usually run on `main` via `just prepare-release X.Y.Z`. With `--pr`, that script opens a short-lived `chore/release-X.Y.Z` branch and a PR into `main` so CI can gate the bump.
 
 ## Title shape (commits and PRs)
 
@@ -101,7 +101,7 @@ Rules:
 
 ## Before you open
 
-1. `bun run preflight` when Rust, frontend, docs, or CI-related files changed (same gates as CI on this machine).
+1. `just check` when Rust, frontend, docs, or CI-related files changed (same gates as CI on this machine).
 2. Update `CHANGELOG.md` → `## Upcoming` for user-visible work. CI checks that Upcoming changed vs the PR base (`tool/check_changelog_pr.sh`). You may rewrite, merge, or drop unshipped Upcoming bullets. Do not leave Upcoming identical to the base.
 3. Prefer one clear change per PR when practical.
 

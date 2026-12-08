@@ -1,18 +1,13 @@
 ## Upcoming
 
-- fix(ci): include the changelog notes on GitHub releases and in the updater feed
-- fix(ci): run the browser smoke test on Ubuntu 26.04
-- feat(appearance): add the near-black Cobalt theme with blue highlights
-- feat(library): switch between Full and Compact views without a pause before resizing, and open sample details beside the results
-- feat(search): see results as you change filters
-- feat(library): choose table columns from the header menu
-- fix(ui): use shorter labels and clearer instructions in dialogs and settings
-- fix(appearance): use a softer focus state for text fields and the same surface for filter popups and context menus
-- feat(audio): resize the waveform preview and save a selected clip as a WAV
-- feat(tags): create tags in the tree, drag to reorder them, and apply assignments to multiple samples in one edit
-- feat(settings): browse preferences by category and read available update notes in About
-- feat(workspace): restore search, folder scope, window layout, and waveform height between launches
-- fix(library): let the Name column grow as the window widens and keep the other columns in place
+- feat(app): run Sift with a native interface for faster browsing and window resizing
+- feat(appearance): add Cobalt and Cobalt OLED, and choose Standard, Compact, or Tiny sample rows
+- feat(search): update results as you change filters and reveal a sample folder in the sidebar
+- feat(workspace): resize the folder sidebar and waveform and restore the workspace after quitting
+- feat(tags): create tags in the tree, drag to move them, and edit tags for multiple samples
+- feat(settings): browse preferences by category, check for updates, and read release notes
+- feat(library): choose sample columns from the header and open sample details next to the results
+- feat(audio): save a waveform selection as a WAV file
 
 ## 0.5.3
 

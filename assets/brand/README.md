@@ -1,24 +1,10 @@
 # Brand icons
 
-Edit the icon and logo here. The files the app ships are generated into [`src-tauri/icons/`](../../src-tauri/icons/).
+The platform bundles use `Assets.car`, `icon.icns`, and `icon.ico`. The app uses `icon.png` for window icons and `32x32.png` for file drags.
 
-## Layout
+Original artwork lives in `tile.svg`, `macos-1024.svg`, `AppIcon.icon/`, and `layers/`. The light and dark lockups are used in the root README.
 
-| Path | Role |
-| --- | --- |
-| `mark.svg` / `mark-1024.png` | Transparent logo mark |
-| `tile.svg` | Full-bleed square tile (Windows, Linux, `tauri icon` input) |
-| `macos-1024.png` / `macos-1024.svg` | Classic macOS icon: 824 px body on 1024 canvas with shadow |
-| `readme-lockup-dark.png` / `readme-lockup-light.png` | README header lockup (icon + "Sift"); GitHub picks via `prefers-color-scheme` |
-| `AppIcon.icon/` | Icon Composer project (macOS 26 Liquid Glass). Open in Icon Composer to edit |
-| `../../src-tauri/icons/Assets.car` | Precompiled Liquid Glass catalog from `AppIcon.icon` (what Tauri bundles) |
-| `layers/` | Layer SVGs/PNG used to build or rebuild the Composer project |
-
-Colors: ground `#292b31` to `#161826`, accent `#9184d9`, light `#e7e5fe`.
-
-## Apply / regenerate
-
-`tauri.conf.json` lists `icons/Assets.car` (precompiled Liquid Glass) plus the PNG/icns/ico set. Edit `AppIcon.icon/` in Icon Composer, then recompile `Assets.car` (needs Xcode 26 / `actool`). Do not point Tauri at the `.icon` directly: bundler `actool` is flaky ([tauri#15315](https://github.com/tauri-apps/tauri/issues/15315)). Older macOS and the DMG use `icon.icns`.
+## Regenerate icons
 
 After you change source art, scrub and minify before you commit:
 
@@ -34,16 +20,9 @@ done
 find assets/brand -name '*.png' -print0 | xargs -0 bunx oxipng -o 3 --strip safe
 ```
 
-Then regenerate the shipped icons:
+Export `icon.icns` from the Mac artwork. Export `icon.ico`, `icon.png`, and `32x32.png` from the full-bleed tile.
 
-```bash
-bun tauri icon assets/brand/tile.svg
-rm -rf src-tauri/icons/android src-tauri/icons/ios
-```
-
-When the macOS inset art changes, re-export a classic `.icns` from Icon Composer (Platform: macOS pre-Tahoe, 1024pt, 1×). For Windows, build a full-bleed `icon.ico` from `tile.svg` or a size set. Do not use `macos-1024.png` for Windows or Linux.
-
-After editing `AppIcon.icon/`, recompile and commit `src-tauri/icons/Assets.car`:
+After editing `AppIcon.icon/`, recompile and commit `assets/brand/Assets.car`:
 
 ```bash
 killall ibtoold 2>/dev/null || true
@@ -62,7 +41,7 @@ xcrun actool "$OUT/Icon.icon" \
   --target-device mac \
   --minimum-deployment-target 26.0 \
   --platform macosx
-cp "$OUT/out/Assets.car" src-tauri/icons/Assets.car
+cp "$OUT/out/Assets.car" assets/brand/Assets.car
 ```
 
 Every layer in `icon.json` needs `"glass"` and `"hidden"` or `actool` crashes with a nil-array error.
@@ -83,9 +62,3 @@ for pair in "dark:#e9e9ed" "light:#1f2328"; do
 done
 bunx oxipng -o 3 --strip safe assets/brand/readme-lockup-*.png
 ```
-
-## Do not
-
-- Treat `src-tauri/icons/` as the design source
-- Build Windows or Linux icons from the inset `macos-1024.png`
-- Leave the `ios/` / `android/` trees that `bun tauri icon` writes (this app is desktop only)

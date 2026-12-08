@@ -13,15 +13,9 @@ The prototype tests whether a Rust renderer can reproduce Sift’s main browser 
 
 The prototype uses eframe 0.38 with wgpu’s Metal backend on macOS. By reusing Sift’s SQLite schema, decoder, peak format, spectral analysis, and preview player, the experiment exercises an alternative UI on the same media pipeline. The renderer uses the same dimensions and Cobalt color roles as the production browser where possible.
 
-## Run locally
+## Benchmark scope
 
-```bash
-./tool/build_native_poc.sh
-```
-
-On macOS this creates an ad-hoc-signed app under `tmp/sift-native-poc/release/`. The parity build reads the normal Sift library. Adding a folder or editing favorites writes to the shared index. The binary also accepts a folder to add as its first argument. Use a disposable profile for comparison and write tests. Set `SIFT_POC_PROFILE=1` to print the library-load and first-frame timings.
-
-The benchmarked build covered the main browser and preview. It skipped settings, tag management, advanced search syntax, the inspector, Compact view, and drag into a DAW. See the [parity checklist](../design/native-sift-parity.md) for what has changed since the benchmark. Native release verification is on macOS.
+The benchmarked build covered the browser and preview. The full native application later became Sift's desktop app. See [the build and test commands](../reference/testing.md) for the current app.
 
 ## Release benchmark
 

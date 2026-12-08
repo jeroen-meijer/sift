@@ -141,7 +141,7 @@ Do not name a sample column `source` (clashes with `sample_tags.source`).
 #### Code
 
 ```text
-src-tauri/src/splice/
+engine/src/splice/
   mod.rs
   detect.rs    // macOS + Windows Application Support paths
   catalog.rs   // rusqlite RO open, path/hash lookup

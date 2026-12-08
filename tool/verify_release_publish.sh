@@ -9,7 +9,7 @@
 # Manual retry:
 #   RELEASE_EVENT=workflow_dispatch
 #   RELEASE_VERSION=x.y.z
-#   RELEASE_SHA=<optional; default: tip of origin/main when package.json matches>
+#   RELEASE_SHA=<optional; default: tip of origin/main when Cargo.toml matches>
 #
 # PR merge path (optional, Loudline-compatible):
 #   RELEASE_EVENT=pull_request
@@ -28,7 +28,7 @@ semver_ok() {
 }
 
 pkg_version() {
-  node -p "require('./package.json').version"
+  just version
 }
 
 changelog_has_version() {
@@ -134,7 +134,7 @@ git checkout --force "$SHA"
 
 PKG="$(pkg_version)"
 if [ "$PKG" != "$VERSION" ]; then
-  echo "error: package.json version ($PKG) does not match release version ($VERSION)" >&2
+  echo "error: Cargo.toml version ($PKG) does not match release version ($VERSION)" >&2
   exit 1
 fi
 

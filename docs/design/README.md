@@ -1,7 +1,5 @@
 # Sift design
 
-Use the approved [redesign implementation plan](redesign-implementation-plan.md) for the current interface and the [product spec](../spec.md) for behavior. The [sample manager brief](sample-manager-brief.md) describes the producer workflows that informed the redesign.
-
 ## Archived v1 design
 
 - Zip: `Sift sample manager.zip` (Claude Design export, 2026-09-22)

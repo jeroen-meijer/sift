@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
 # Prepare a release: rewrite CHANGELOG, sync versions, commit, push to main
-# (default) so Publish Release builds macOS + Windows installers, updater
-# files, and latest.json.
+# (default) so Publish Release builds the macOS and Windows installers.
 #
 # Usage:
 #   ./tool/prepare_release.sh <x.y.z>        # commit on main and push (triggers publish)
@@ -15,7 +14,6 @@ ROOT="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 CHANGELOG_PATH="CHANGELOG.md"
-PACKAGE_PATH="package.json"
 CHANGELOG_REWRITE_SCRIPT="$ROOT/tool/rewrite_changelog_for_release.sh"
 RELEASE_LABEL="release"
 MODE="main"
@@ -80,28 +78,10 @@ fi
 "$CHANGELOG_REWRITE_SCRIPT" "$VERSION" \
   "$ROOT/$CHANGELOG_PATH" "$ROOT/$CHANGELOG_PATH"
 
-bun tool/sync-version.ts "$VERSION"
+just set-version "$VERSION"
+just check
 
-# sync-version only rewrites Cargo.toml; refresh the lock package stanza so
-# `cargo … --locked` (preflight / CI) does not fail on the release commit.
-(cd src-tauri && cargo update -p sift)
-
-if ! bun run lint; then
-  echo "error: bun run lint failed; fix issues and retry." >&2
-  exit 1
-fi
-
-if ! bun run typecheck; then
-  echo "error: bun run typecheck failed; fix issues and retry." >&2
-  exit 1
-fi
-
-if ! bun run build; then
-  echo "error: bun run build failed; fix issues and retry." >&2
-  exit 1
-fi
-
-git add "$CHANGELOG_PATH" "$PACKAGE_PATH" src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git add "$CHANGELOG_PATH" Cargo.toml Cargo.lock
 
 git commit -m "chore: prepare release ${VERSION}"
 
@@ -110,14 +90,14 @@ if [ "$MODE" = "pr" ]; then
   gh pr create \
     --title "chore: release ${VERSION}" \
     --label "$RELEASE_LABEL" \
-    --body "Prepare release **${VERSION}**: changelog section and synced \`package.json\` / Tauri metadata.
+    --body "Prepare release **${VERSION}**: changelog section and synced app version.
 
-Merge with **squash** after CI passes. Merging this PR (with the \`${RELEASE_LABEL}\` label) builds desktop installers, updater files, \`latest.json\`, creates a GitHub release, and tags \`main\` with \`${VERSION}\`.
+Merge with **squash** after CI passes. Merging this PR (with the \`${RELEASE_LABEL}\` label) builds desktop installers, creates a GitHub release, and tags \`main\` with \`${VERSION}\`.
 
 To retry a failed publish: Actions → **Publish Release** → **Run workflow** with version \`${VERSION}\`."
   echo "Opened release PR (label: ${RELEASE_LABEL})."
 else
   git push origin main
-  echo "Pushed release prepare to main. Publish Release should build installers and updater files for ${VERSION}."
+  echo "Pushed release prepare to main. Publish Release should build installers for ${VERSION}."
   echo "Retry: Actions → Publish Release → Run workflow → ${VERSION}"
 fi
