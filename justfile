@@ -167,7 +167,7 @@ install-macos: build-macos
     printf 'Installed %s\n' "$app"
 
 # Build the Windows installer with Inno Setup.
-[extension("ps1")]
+[extension(".ps1")]
 [script("pwsh", "-NoProfile", "-File")]
 [windows]
 package-windows:
