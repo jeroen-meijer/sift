@@ -531,6 +531,36 @@ pub fn dialog(ctx: &egui::Context, title: &str) -> egui::Modal {
     )
 }
 
+pub fn disclosure(ui: &mut Ui, label: &str, body: impl FnOnce(&mut Ui)) {
+    let id = ui.make_persistent_id(label);
+    let mut state =
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let chevron = if state.is_open() {
+        Icon::Down
+    } else {
+        Icon::Right
+    };
+    if ChromeButton::labeled(label, Some(chevron))
+        .add(ui)
+        .clicked()
+    {
+        state.toggle(ui);
+    }
+    state.show_body_unindented(ui, body);
+}
+
+pub fn dialog_actions(ui: &mut Ui, primary: ChromeButton<'_>, secondary: &str) -> (bool, bool) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 8.;
+        let apply = primary.add(ui).clicked();
+        let cancel = ChromeButton::action(secondary, ButtonStyle::Secondary)
+            .add(ui)
+            .clicked();
+        (cancel, apply)
+    })
+    .inner
+}
+
 pub fn confirm(ctx: &egui::Context, title: &str, message: &str, action: &str) -> (bool, bool) {
     let response = dialog(ctx, title).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 32.).min(440.));
@@ -540,22 +570,11 @@ pub fn confirm(ctx: &egui::Context, title: &str, message: &str, action: &str) ->
             .show(ui, |ui| {
                 ui.label(message);
                 ui.add_space(16.);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let confirm = ChromeButton {
-                        style: ButtonStyle::Destructive,
-                        ..ChromeButton::labeled(action, None)
-                    };
-                    let (_, area) =
-                        ui.allocate_space(vec2(confirm.label_width(ui.painter()).max(78.), 32.));
-                    let apply = confirm.show(ui, area, "confirm").clicked();
-                    ui.add_space(8.);
-                    let (_, area) = ui.allocate_space(vec2(68., 32.));
-                    let cancel = ChromeButton::labeled("Cancel", None)
-                        .show(ui, area, "cancel")
-                        .clicked();
-                    (cancel, apply)
-                })
-                .inner
+                dialog_actions(
+                    ui,
+                    ChromeButton::action(action, ButtonStyle::Destructive),
+                    "Cancel",
+                )
             })
             .inner;
         (close || cancel, apply)
@@ -581,7 +600,7 @@ pub fn heading_label(ui: &mut Ui, label: &str, size: f32) {
     ui.painter().galley(rect.min, galley, colors.text);
 }
 
-fn heading_format(size: f32, ink: Color32) -> TextFormat {
+pub fn heading_format(size: f32, ink: Color32) -> TextFormat {
     TextFormat {
         coords: VariationCoords::new([(b"wght", 650.), (b"opsz", size.max(17.))]),
         ..TextFormat::simple(FontId::proportional(size), ink)
@@ -728,6 +747,7 @@ pub enum Icon {
     Music,
     Shape,
     Inspector,
+    Download,
     Open,
     Link,
     Text,
@@ -743,6 +763,11 @@ pub fn icon(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool) {
         ));
     };
     match icon {
+        Icon::Download => {
+            poly(&[(-6., 1.), (-6., 6.), (6., 6.), (6., 1.)]);
+            poly(&[(-3., -1.), (0., 2.), (3., -1.)]);
+            p.line_segment([at(0., -6.), at(0., 2.)], line);
+        }
         Icon::Open => {
             poly(&[(0., -5.), (-5., -5.), (-5., 5.), (5., 5.), (5., 0.)]);
             poly(&[(1., -6.), (6., -6.), (6., -1.)]);
@@ -960,6 +985,7 @@ pub fn icon(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool) {
 pub enum ButtonStyle {
     Plain,
     Field,
+    Secondary,
     Primary,
     Destructive,
 }
@@ -997,6 +1023,23 @@ impl<'a> ChromeButton<'a> {
             style: ButtonStyle::Plain,
             trailing: None,
         }
+    }
+
+    pub fn action(label: &'a str, style: ButtonStyle) -> Self {
+        Self {
+            style,
+            ..Self::labeled(label, None)
+        }
+    }
+
+    pub fn add(self, ui: &mut Ui) -> Response {
+        let width = self.label_width(ui.painter()).max(58.);
+        let (id, rect) = ui.allocate_space(vec2(width, 30.));
+        self.show(ui, rect, id)
+    }
+
+    pub fn add_enabled(self, ui: &mut Ui, enabled: bool) -> Response {
+        ui.add_enabled_ui(enabled, |ui| self.add(ui)).inner
     }
 
     pub fn show(self, ui: &mut Ui, rect: Rect, auto_id: impl egui::AsIdSalt) -> Response {
@@ -1078,6 +1121,8 @@ impl<'a> ChromeButton<'a> {
             }
         } else if self.style == ButtonStyle::Field {
             colors.control
+        } else if self.style == ButtonStyle::Secondary {
+            colors.well
         } else {
             Color32::TRANSPARENT
         };
@@ -1127,9 +1172,6 @@ impl<'a> ChromeButton<'a> {
             let mut label = content;
             label.min.x += if self.glyph.is_some() { 29. } else { 9. };
             label.max.x -= if self.trailing.is_some() { 26. } else { 9. };
-            if self.style == ButtonStyle::Primary {
-                label.min.x += ((label.width() - self.text_width(p)) / 2.).max(0.);
-            }
             let label_ink = if self.style == ButtonStyle::Primary {
                 colors.on_accent_button
             } else if self.style == ButtonStyle::Destructive {
@@ -1141,7 +1183,26 @@ impl<'a> ChromeButton<'a> {
             } else {
                 colors.secondary
             };
-            fitted_text(p, label, self.label, false, BUTTON_TEXT, label_ink);
+            if matches!(
+                self.style,
+                ButtonStyle::Primary | ButtonStyle::Secondary | ButtonStyle::Destructive
+            ) {
+                let mut job = value_label(p, self.label, BUTTON_TEXT, label_ink);
+                job.wrap.max_width = label.width().max(0.);
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                let galley = p.layout_job(job);
+                let bounds = galley.mesh_bounds;
+                if bounds.is_positive() {
+                    let offset = pos2(
+                        (label.center().x - bounds.center().x).max(label.left() - bounds.left()),
+                        label.center().y - bounds.center().y,
+                    );
+                    p.with_clip_rect(label).galley(offset, galley, label_ink);
+                }
+            } else {
+                fitted_text(p, label, self.label, false, BUTTON_TEXT, label_ink);
+            }
         }
     }
 }
@@ -1154,7 +1215,8 @@ fn button_response(ui: &Ui, rect: Rect, id: egui::Id, label: &str, sense: egui::
     let response = ui
         .interact(rect, id, sense)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
     response
 }
 
@@ -1251,6 +1313,46 @@ pub fn time(seconds: f64, padded: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_actions_space_buttons_and_center_their_visible_labels() {
+        let ctx = egui::Context::default();
+        setup(&ctx);
+        let colors = palette(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            dialog_actions(
+                ui,
+                ChromeButton::action("Install and restart", ButtonStyle::Primary),
+                "Later",
+            );
+        });
+        output.textures_delta.clear();
+        let button_rect = |label, fill| {
+            let rect = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(shape) if shape.fill == fill => Some(shape.rect),
+                    _ => None,
+                })
+                .unwrap();
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) if shape.galley.text() == label => {
+                        Some(shape.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!(text.center().distance(rect.center()) <= 1., "{label}");
+            rect
+        };
+        let later = button_rect("Later", colors.well);
+        let install = button_rect("Install and restart", colors.accent_button);
+        assert_eq!(install.left() - later.right(), 8.);
+    }
 
     #[test]
     fn revealing_a_virtual_row_after_expansion_keeps_it_fully_in_view() {

@@ -49,6 +49,7 @@ use settings::Settings;
 use table::{ScrollRows, Table, TableAction};
 use tag_manager::{ManagerAction, TagManager};
 use tag_picker::TagPicker;
+use updates::UpdateCheck;
 use waveform::{Display, Wave};
 use worker::Worker;
 use workspace::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, View, Workspace};
@@ -167,6 +168,7 @@ struct Browser {
     wave: Option<Arc<Wave>>,
     audio_duration: Option<f64>,
     player: PlayerEngine,
+    updates: UpdateCheck,
     settings: Option<Settings>,
     save_preferences: Worker<LibraryPreferences, ()>,
     tag_manager: Option<TagManager>,
@@ -251,6 +253,7 @@ impl Browser {
             wave: None,
             audio_duration: None,
             player,
+            updates: UpdateCheck::new(ctx),
             settings: None,
             save_preferences: settings::save_worker(ctx),
             tag_manager: None,
@@ -330,6 +333,7 @@ impl Browser {
             &mut self.workspace,
             &mut self.player,
             &mut self.save_preferences,
+            &mut self.updates,
             (
                 self.library
                     .samples
@@ -780,7 +784,8 @@ impl Browser {
     }
 
     fn modal_open(&self) -> bool {
-        self.settings.is_some()
+        self.updates.prompt_open()
+            || self.settings.is_some()
             || self.tag_manager.is_some()
             || self.tag_picker.is_some()
             || self.remove_folder.is_some()
@@ -1304,7 +1309,11 @@ impl Browser {
             );
         let mut new_scope = None;
         egui::Popup::menu(&scope_button).show_animated(|ui| {
-            if ui.button("All samples").clicked() {
+            let (_, row) = ui.allocate_space(vec2(238., CONTROL_HEIGHT));
+            if ChromeButton::labeled("All samples", None)
+                .show(ui, row, "all samples")
+                .clicked()
+            {
                 new_scope = Some(None);
                 ui.close();
             }
@@ -1498,6 +1507,7 @@ impl eframe::App for Browser {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.updates.poll(ctx);
         if let Some(result) = self.drag_job.poll() {
             match result {
                 Ok(path) => self.drag_clip = Some(path),
@@ -1756,6 +1766,7 @@ impl eframe::App for Browser {
         }
         if self.settings.is_none()
             && self.tag_manager.is_none()
+            && !self.updates.prompt_open()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
         {
             self.settings = Some(Settings::open(ui.ctx(), &self.player));
@@ -2101,6 +2112,14 @@ impl Browser {
             } else if close {
                 self.custom_analysis = None;
             }
+        }
+        if self.tag_manager.is_none()
+            && self.tag_picker.is_none()
+            && self.remove_folder.is_none()
+            && self.remove_sample.is_none()
+            && self.custom_analysis.is_none()
+        {
+            self.updates.show_prompt(ui.ctx());
         }
     }
 }

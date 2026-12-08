@@ -18,12 +18,16 @@ semver = "1"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 drag = "2.1.1"
+hex = "0.4.3"
+sha2 = "0.11.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 raw-window-handle = "0.6"
 wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+base64 = "0.23"
 wgpu = { version = "30", default-features = false, features = ["dx12", "vulkan", "wgsl"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

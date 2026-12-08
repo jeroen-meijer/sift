@@ -1,5 +1,8 @@
 ## Upcoming
 
+- feat(updates): see what's new when Sift finds an update, then install and restart with one click on macOS and Windows. Expand the installed version's notes in About.
+- style(app): use consistent buttons across dialogs, settings, and sample and tag editors
+
 ## 1.0.1
 
 - feat(settings): show release highlights in About and when an update is available

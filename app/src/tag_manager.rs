@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, RichText, Ui, pos2, vec2};
 use sift_engine::browser::{TagChange, TagEdit, TagNode, change_tag, read_tags};
 
 use crate::chrome::PopupMotion as _;
-use crate::chrome::{self, CONTROL_HEIGHT, ChromeButton, Icon};
+use crate::chrome::{self, ButtonStyle, CONTROL_HEIGHT, ChromeButton, Icon};
 use crate::search::Filters;
 
 type Reply = Result<(Vec<TagNode>, Option<i64>, bool), String>;
@@ -153,7 +153,11 @@ impl TagManager {
                 egui::ScrollArea::vertical()
                     .max_height(bounds.height())
                     .show(&mut pane, |ui| {
-                        if narrow && ui.button("Back to tags").clicked() {
+                        if narrow
+                            && ChromeButton::action("Back to tags", ButtonStyle::Secondary)
+                                .add(ui)
+                                .clicked()
+                        {
                             self.pick(None);
                         }
                         filter = self.editor(ui);
@@ -436,7 +440,8 @@ impl TagManager {
             .horizontal(|ui| {
                 ui.label(chrome::value_label(ui.painter(), &count, 13., colors.muted));
                 ui.add_space(12.);
-                ui.add_enabled(unchanged, egui::Button::new("Filter library"))
+                ChromeButton::action("Filter library", ButtonStyle::Secondary)
+                    .add_enabled(ui, unchanged)
                     .clicked()
             })
             .inner;
@@ -570,8 +575,8 @@ impl TagManager {
         let can_save = *draft != Draft::from(node)
             && !draft.name.trim().is_empty()
             && !draft.name.contains('/');
-        if ui
-            .add_enabled(can_save, egui::Button::new("Save"))
+        if ChromeButton::action("Save", ButtonStyle::Primary)
+            .add_enabled(ui, can_save)
             .clicked()
         {
             let update = TagEdit {
@@ -582,7 +587,11 @@ impl TagManager {
             };
             self.receiver = Some(run(ui.ctx(), Some(TagChange::Update(node.id, update))));
         }
-        if *draft != Draft::from(node) && ui.button("Discard changes").clicked() {
+        if *draft != Draft::from(node)
+            && ChromeButton::action("Discard changes", ButtonStyle::Secondary)
+                .add(ui)
+                .clicked()
+        {
             *draft = Draft::from(node);
             self.error = None;
         }
@@ -602,8 +611,8 @@ impl TagManager {
                         (position + 1 < siblings.len()).then_some(position + 1),
                     ),
                 ] {
-                    if ui
-                        .add_enabled(unchanged && next.is_some(), egui::Button::new(title))
+                    if ChromeButton::action(title, ButtonStyle::Secondary)
+                        .add_enabled(ui, unchanged && next.is_some())
                         .clicked()
                         && let Some(next) = next
                     {
@@ -624,8 +633,8 @@ impl TagManager {
                 }
             });
         }
-        if ui
-            .add_enabled(unchanged, egui::Button::new("Delete…"))
+        if ChromeButton::action("Delete…", ButtonStyle::Secondary)
+            .add_enabled(ui, unchanged)
             .clicked()
         {
             self.confirm_delete = true;
@@ -655,7 +664,9 @@ fn create_row(
         if std::mem::take(focus) {
             response.request_focus();
         }
-        if (ui.button("Add").clicked()
+        if (ChromeButton::action("Add", ButtonStyle::Secondary)
+            .add(ui)
+            .clicked()
             || response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
             && !name.trim().is_empty()
             && !name.contains('/')
