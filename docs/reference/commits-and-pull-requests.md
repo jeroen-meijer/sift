@@ -8,9 +8,11 @@ Default branch is `main`. Land work by pushing to `main` or opening a pull reque
 
 This repo has no `develop` trunk and no required `feature/` / `release/` / `hotfix/` branch naming.
 
-Before a release, add an `## X.Y.Z` section to [RELEASE_NOTES.md](../../RELEASE_NOTES.md). Use short bullets for the changes users can see or act on. Combine related PRs into one bullet and include any upgrade instructions users need. Keep tooling and CI details in the changelog.
+Before a release, add an `## X.Y.Z` heading to [RELEASE_NOTES.md](../../RELEASE_NOTES.md). Follow it with one or two sentences about the changes users are most likely to care about. Then use `## Features`, `## Changes`, and `## Fixes`, in that order. Leave out sections with no relevant entries. Write each bullet as a short sentence about what users can do, what works differently, or what problem was fixed. Combine related PRs and include any upgrade steps users need. Keep tooling and CI details in the changelog.
 
-Agents can draft the new section. Read the existing notes for style and follow the current developer’s writing rules when available. Ask the developer to review the draft in `RELEASE_NOTES.md` and wait for approval before preparing or publishing the release.
+Agents can draft the notes in `RELEASE_NOTES.md`. Read the existing notes for style and follow the current developer’s writing rules when available. Check claims against what will ship and use `/humanize` or its checks to keep the draft clear and accurate. Give the developer the draft to edit.
+
+After the developer edits the notes, fix grammar, spelling, and missing words if needed. Compare the draft with what will ship. Point out inaccurate or misleading claims, any missing features, changes, or fixes that users would notice, and any wording suggestions separately. The developer has the final say on wording and what to include. Wait for their approval before preparing or publishing the release.
 
 After review, run `just prepare-release X.Y.Z` from `main`. The script can commit your edits to `RELEASE_NOTES.md` along with the version bump and the changelog rollover. With `--pr`, the script opens a `chore/release-X.Y.Z` branch and a PR into `main`. See [packaging and release](tech-stack.md#packaging-and-release) for what the release publishes.
 

@@ -11,7 +11,7 @@ export function releaseNotes(markdown: string, version: string, path: string): s
   if (start !== lines.lastIndexOf(heading)) throw new Error(`${path} has more than one ${heading} section`);
 
   const remaining = lines.slice(start + 1);
-  const end = remaining.findIndex((line) => line.startsWith("## "));
+  const end = remaining.findIndex((line) => /^## \d+\.\d+\.\d+$/.test(line));
   const notes = (end === -1 ? remaining : remaining.slice(0, end)).join("\n").trim();
   if (!notes) throw new Error(`${path} has no entries under ${heading}`);
   return notes;

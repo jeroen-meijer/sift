@@ -41,10 +41,11 @@ fn notes_for_version<'a>(markdown: &'a str, version: &str) -> Option<&'a str> {
         let (line, section) = markdown[index..].split_once('\n')?;
         (line.trim_end_matches('\r') == heading).then_some(section)
     })?;
-    let notes = section
-        .split_once("\n## ")
-        .map_or(section, |(notes, _)| notes)
-        .trim();
+    let end = section.match_indices("\n## ").find_map(|(index, marker)| {
+        let version = section[index + marker.len()..].lines().next()?;
+        Version::parse(version).is_ok().then_some(index)
+    });
+    let notes = section[..end.unwrap_or(section.len())].trim();
     (!notes.is_empty()).then_some(notes)
 }
 
@@ -136,10 +137,10 @@ mod tests {
 
     #[test]
     fn bundled_notes_match_only_the_installed_version() {
-        let notes = "## 1.1.01\r\n- Other version\r\n\r\n## 1.1.0\r\n- Resize the sidebar\r\n\r\n## 1.0.0\r\n- Older version";
+        let notes = "## 1.1.9\r\n- Other version\r\n\r\n## 1.1.0\r\nBrowse in the native app.\r\n\r\n## Features\r\n\r\n- Resize the sidebar\r\n\r\n## 1.0.0\r\n- Older version";
         assert_eq!(
             notes_for_version(notes, "1.1.0"),
-            Some("- Resize the sidebar")
+            Some("Browse in the native app.\r\n\r\n## Features\r\n\r\n- Resize the sidebar")
         );
         assert_eq!(notes_for_version(notes, "1.2.0"), None);
     }

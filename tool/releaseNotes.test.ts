@@ -41,6 +41,12 @@ describe("releaseNotes", () => {
     );
   });
 
+  it("keeps the summary and category headings in the selected version", () => {
+    const notes = "Browse samples in the new native app.\n\n## Features\n\n- Switch to Compact view.\n\n## Fixes\n\n- Keep tags when moving a folder.";
+    const file = `## 1.1.0\n\n${notes}\n\n## 1.0.0\n\n## Changes\n\n- An older change.`;
+    expect(releaseNotes(file, "1.1.0", releaseNotesPath)).toBe(notes);
+  });
+
   it("puts the user notes above a collapsed changelog on GitHub", () => {
     expect(githubReleaseBody("- Resize the sidebar", "- feat(ui): resize the sidebar")).toBe(
       "- Resize the sidebar\n\n<details>\n<summary>Full changelog</summary>\n\n- feat(ui): resize the sidebar\n\n</details>\n",

@@ -819,7 +819,14 @@ fn about(
 
 fn show_release_notes(ui: &mut Ui, notes: &str) {
     for line in notes.lines().filter(|line| !line.trim().is_empty()) {
-        ui.label(line);
+        if let Some(heading) = line.strip_prefix("## ") {
+            ui.add_space(6.);
+            chrome::heading_label(ui, heading, 13.);
+        } else if let Some(bullet) = line.strip_prefix("- ") {
+            ui.label(format!("• {bullet}"));
+        } else {
+            ui.label(line);
+        }
     }
 }
 
