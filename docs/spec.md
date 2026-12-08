@@ -280,7 +280,8 @@ Drag origin decides the payload:
 - Must: BPM range chip; half/double-time include toggle default Off, inline (not settings-only), persists.
 - Must: Key chip; enharmonics always match (`Gb` ≡ `F#`); relative major/minor include toggle default Off, inline, persists.
 - Must: Choose folder scope from the always-visible scope picker or the folder sidebar. Favorites combines with folder scope, text, and chips.
-- Must: Short typed triggers (`#`, `b:`/`bpm:`, `k:`/`key:`, `tag:`, `type:`) that open visual editors. Paste/Enter parse the canonical form. Nobody has to learn syntax to use the editors.
+- Must: Short typed triggers (`#`, `b:`/`bpm:`, `k:`/`key:`, `f:`/`freq:`, `t:`/`tag:`, `type:`) that open visual editors. Paste/Enter parse the canonical form. Nobody has to learn syntax to use the editors.
+- Must: Filter by frequency range. Has content accepts a meaningful contribution inside the range. Only in band also rejects meaningful energy outside the range, including short transients. Show the distribution across the current scope and other filters and support dragging to select a band. Build spectra for existing local samples in the background without rerunning creative metadata analysis for previously analyzed files.
 - Must: Filter by loop or one-shot from Filters or the typed Type trigger.
 - Should: Find similar from the sample context menu (BPM ±3 and exact key).
 - Later: Saved searches (persist the canonical typed form). Smart/auto-updating collections can wait for that pass or after.

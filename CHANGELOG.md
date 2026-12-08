@@ -3,6 +3,10 @@
 - fix(app): resize Full and Compact views beyond their old width and height limits
 - feat(audio): snap preview volume to 0 dB or double-click the slider to reset it
 - feat(settings): hide sample subtitles in Compact view
+- fix(table): click a sample’s row waveform to play from that exact point
+- feat(library): go up one folder from the sample browser toolbar
+- feat(audio): show smoother waveforms by default and switch to Raw in Settings
+- feat(search): find samples by frequency range with `f:` or `freq:`, and open tags with `t:` or `tag:`
 
 ## 1.0.2
 

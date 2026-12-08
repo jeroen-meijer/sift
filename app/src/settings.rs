@@ -12,6 +12,7 @@ use crate::chrome::{self, ButtonStyle, ChromeButton, Icon, PopupMotion as _, The
 use crate::detail::Transport;
 use crate::table::RowDensity;
 use crate::updates::UpdateCheck;
+use crate::waveform::WaveformStyle;
 use crate::worker::Worker;
 use crate::workspace::{HoverKey, Workspace};
 
@@ -429,6 +430,16 @@ impl Settings {
                 );
             },
         );
+        setting(ui, "Waveforms", "", |ui| {
+            transport.waveform_style = chrome::segmented(
+                ui,
+                transport.waveform_style,
+                &[
+                    (WaveformStyle::Smooth, "Smooth"),
+                    (WaveformStyle::Raw, "Raw"),
+                ],
+            );
+        });
         setting(
             ui,
             "Waveform color",

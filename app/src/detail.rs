@@ -3,7 +3,7 @@ use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use crate::chrome::PopupMotion as _;
 use crate::chrome::{self, ButtonStyle, ChromeButton, Icon};
 use crate::sample_menu::{Command, SampleMenu};
-use crate::waveform::{self, Display, Gesture, SnapGrid};
+use crate::waveform::{self, Display, Gesture, SnapGrid, WaveformStyle};
 use sift_engine::browser::BrowserSample;
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -56,6 +56,7 @@ pub struct Transport {
     pub output_device: String,
     pub summed_mono: bool,
     pub colored_waveforms: bool,
+    pub waveform_style: WaveformStyle,
 }
 
 impl Default for Transport {
@@ -68,6 +69,7 @@ impl Default for Transport {
             output_device: "default".into(),
             summed_mono: false,
             colored_waveforms: true,
+            waveform_style: WaveformStyle::default(),
         }
     }
 }

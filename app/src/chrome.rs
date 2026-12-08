@@ -724,6 +724,7 @@ pub enum Icon {
     Search,
     Star,
     Plus,
+    Up,
     Down,
     Right,
     Restart,
@@ -739,6 +740,7 @@ pub enum Icon {
     Close,
     Tag,
     Tempo,
+    Spectrum,
     Music,
     Shape,
     Inspector,
@@ -758,6 +760,15 @@ pub fn icon(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool) {
         ));
     };
     match icon {
+        Icon::Spectrum => {
+            for (x, height) in [(-5., 3.), (-2.5, 6.), (0., 4.), (2.5, 5.), (5., 2.)] {
+                p.line_segment([at(x, 5.), at(x, 5. - height * 1.5)], line);
+            }
+        }
+        Icon::Up => {
+            poly(&[(-4., -1.), (0., -5.), (4., -1.)]);
+            p.line_segment([at(0., -5.), at(0., 5.)], line);
+        }
         Icon::Download => {
             poly(&[(-6., 1.), (-6., 6.), (6., 6.), (6., 1.)]);
             poly(&[(-3., -1.), (0., 2.), (3., -1.)]);

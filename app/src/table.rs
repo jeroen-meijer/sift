@@ -77,6 +77,7 @@ pub enum TableAction {
     Context(usize),
     HoverPreview(usize),
     Play(usize),
+    PlayFromWaveform(usize, f64),
     Drag(usize),
     Favorite(usize),
     Menu(usize, Command),
@@ -249,6 +250,7 @@ pub struct Table<'a> {
     pub scroll_rows: ScrollRows,
     pub compact: bool,
     pub spectral: bool,
+    pub waveform_style: waveform::WaveformStyle,
     pub filters: &'a Filters,
     pub search: &'a str,
     pub density: RowDensity,
@@ -540,6 +542,7 @@ impl Table<'_> {
                                 );
                             }
 
+                            let mut waveform_position = None;
                             for (column, cell) in columns.for_row(row) {
                                 let row_data = &sample.row;
                                 let value = match column {
@@ -594,6 +597,31 @@ impl Table<'_> {
                                         );
                                         let wave =
                                             media.thumbnail(index, sample, &self.library.peaks_dir);
+                                        let duration = wave
+                                            .as_ref()
+                                            .map(|wave| wave.duration)
+                                            .or_else(|| row_data.duration_ms.map(|ms| ms / 1000.));
+                                        waveform_position = response
+                                            .hover_pos()
+                                            .filter(|&pointer| {
+                                                rect.width() > 0.
+                                                    && rect.contains(pointer)
+                                                    && sample.row.missing == 0
+                                                    && sample.row.availability == "local"
+                                            })
+                                            .zip(duration.filter(|duration| {
+                                                duration.is_finite() && *duration > 0.
+                                            }))
+                                            .map(|(pointer, duration)| {
+                                                (
+                                                    pointer.x,
+                                                    duration
+                                                        * f64::from(
+                                                            (pointer.x - rect.left())
+                                                                / rect.width(),
+                                                        ),
+                                                )
+                                            });
                                         let progress = focused
                                             .then_some(self.position)
                                             .filter(|progress| *progress > 0.);
@@ -603,7 +631,17 @@ impl Table<'_> {
                                             wave.as_deref(),
                                             progress,
                                             self.spectral,
+                                            self.waveform_style,
                                         );
+                                        if let Some((x, _)) = waveform_position {
+                                            p.vline(
+                                                x,
+                                                rect.y_range(),
+                                                Stroke::new(1., colors.text),
+                                            );
+                                            ui.ctx()
+                                                .set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        }
                                         continue;
                                     }
                                     Column::Bpm => row_data
@@ -714,6 +752,10 @@ impl Table<'_> {
                                 && sample.row.availability == "local"
                             {
                                 action = Some(TableAction::Drag(index));
+                            } else if response.clicked_by(egui::PointerButton::Primary)
+                                && let Some((_, position)) = waveform_position
+                            {
+                                action = Some(TableAction::PlayFromWaveform(index, position));
                             } else if response.double_clicked() {
                                 action = Some(TableAction::Play(index));
                             } else if response.clicked() {
@@ -723,6 +765,7 @@ impl Table<'_> {
                             } else if self.hover_preview
                                 && !focused
                                 && response.hovered()
+                                && waveform_position.is_none()
                                 && sample.row.missing == 0
                                 && sample.row.availability == "local"
                                 && action.is_none()
