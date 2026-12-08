@@ -129,7 +129,7 @@ fn inode_of(meta: &fs::Metadata) -> Option<i64> {
 }
 
 #[cfg(not(unix))]
-fn inode_of(_meta: &fs::Metadata) -> Option<i64> {
+const fn inode_of(_meta: &fs::Metadata) -> Option<i64> {
     None
 }
 
