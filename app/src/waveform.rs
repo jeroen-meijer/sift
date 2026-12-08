@@ -3,6 +3,13 @@ use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2
 use crate::chrome;
 use sift_engine::browser::PeakData;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum WaveformStyle {
+    #[default]
+    Smooth,
+    Raw,
+}
+
 pub struct Wave {
     pub duration: f64,
     frames: Vec<Vec<(f32, f32)>>,
@@ -42,7 +49,14 @@ impl Wave {
         }
     }
 
-    pub fn paint(&self, painter: &Painter, rect: Rect, channel: Option<usize>, spectral: bool) {
+    fn paint(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        channel: Option<usize>,
+        spectral: bool,
+        style: WaveformStyle,
+    ) {
         let colors = chrome::palette(painter.ctx());
         let Some(samples) = self
             .frames
@@ -56,9 +70,8 @@ impl Wave {
         } else {
             None
         };
-        let columns = (rect.width() * painter.ctx().pixels_per_point())
-            .ceil()
-            .max(1.) as usize;
+        let pixels_per_point = painter.ctx().pixels_per_point();
+        let columns = (rect.width() * pixels_per_point).ceil().max(1.) as usize;
         let bins = columns.min(samples.len());
         let mid = rect.center().y;
         let scale = rect.height() * 0.46;
@@ -89,10 +102,56 @@ impl Wave {
             let x = rect.left() + rect.width() * col as f32 / bins as f32;
             let end = rect.left() + rect.width() * (col + 1) as f32 / bins as f32;
             let top = mid - max * scale;
-            let bottom = (mid - min * scale).max(top + 0.45);
-            mesh.add_colored_rect(Rect::from_min_max(pos2(x, top), pos2(end, bottom)), color);
+            let bottom = mid - min * scale;
+            match style {
+                WaveformStyle::Smooth => {
+                    let pixel = pixels_per_point.recip();
+                    let center = (top + bottom) * 0.5;
+                    let top = top.min(center - pixel * 0.35);
+                    let bottom = bottom.max(center + pixel * 0.35);
+                    if col == 0 {
+                        push_envelope_column(&mut mesh, x, top, bottom, pixel, color);
+                    }
+                    push_envelope_column(&mut mesh, (x + end) * 0.5, top, bottom, pixel, color);
+                    if col + 1 == bins {
+                        push_envelope_column(&mut mesh, end, top, bottom, pixel, color);
+                    }
+                }
+                WaveformStyle::Raw => {
+                    let bounds =
+                        Rect::from_min_max(pos2(x, top), pos2(end, bottom.max(top + 0.45)));
+                    mesh.add_colored_rect(bounds, color);
+                }
+            }
         }
         painter.add(Shape::mesh(mesh));
+    }
+}
+
+fn push_envelope_column(
+    mesh: &mut Mesh,
+    x: f32,
+    top: f32,
+    bottom: f32,
+    feather: f32,
+    color: Color32,
+) {
+    let current = mesh.vertices.len() as u32;
+    for (y, ink) in [
+        (top - feather, Color32::TRANSPARENT),
+        (top, color),
+        (bottom, color),
+        (bottom + feather, Color32::TRANSPARENT),
+    ] {
+        mesh.colored_vertex(pos2(x, y), ink);
+    }
+    if current >= 4 {
+        for offset in 0..3 {
+            let left = current - 4 + offset;
+            let right = current + offset;
+            mesh.add_triangle(left, right, left + 1);
+            mesh.add_triangle(right, right + 1, left + 1);
+        }
     }
 }
 
@@ -129,6 +188,7 @@ pub fn thumbnail(
     wave: Option<&Wave>,
     progress: Option<f64>,
     spectral: bool,
+    style: WaveformStyle,
 ) {
     let colors = chrome::palette(p.ctx());
     if let Some(position) = progress {
@@ -141,7 +201,7 @@ pub fn thumbnail(
         p.vline(x, rect.y_range(), Stroke::new(1.0, colors.accent));
     }
     if let Some(wave) = wave {
-        wave.paint(p, rect.shrink2(egui::vec2(0., 1.)), None, spectral);
+        wave.paint(p, rect.shrink2(egui::vec2(0., 1.)), None, spectral, style);
     }
 }
 
@@ -195,6 +255,7 @@ pub struct Display<'a> {
     pub message: &'a str,
     pub mono: bool,
     pub spectral: bool,
+    pub style: WaveformStyle,
 }
 
 #[derive(Clone, Copy)]
@@ -299,6 +360,7 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
                 lane,
                 (!display.mono).then_some(i),
                 display.spectral,
+                display.style,
             );
             if lanes == 2 {
                 chrome::text(
@@ -453,6 +515,18 @@ mod tests {
     use egui::{Event, Modifiers, PointerButton, RawInput, vec2};
 
     #[test]
+    fn smooth_envelope_connects_disjoint_peak_ranges_without_moving_extrema() {
+        let mut mesh = Mesh::default();
+        push_envelope_column(&mut mesh, 5., 10., 12., 1., Color32::WHITE);
+        push_envelope_column(&mut mesh, 6., 20., 24., 1., Color32::WHITE);
+        assert_eq!(mesh.vertices[1].pos, pos2(5., 10.));
+        assert_eq!(mesh.vertices[2].pos, pos2(5., 12.));
+        assert_eq!(mesh.vertices[5].pos, pos2(6., 20.));
+        assert_eq!(mesh.vertices[6].pos, pos2(6., 24.));
+        assert_eq!(&mesh.indices[6..12], &[1, 5, 2, 5, 6, 2]);
+    }
+
+    #[test]
     fn snap_grid_accents_each_four_beat_bar_at_every_resolution() {
         for (snap, steps_per_bar) in [(Snap::Quarter, 4), (Snap::Eighth, 8), (Snap::Sixteenth, 16)]
         {
@@ -506,6 +580,7 @@ mod tests {
                         message: "",
                         mono: false,
                         spectral: true,
+                        style: WaveformStyle::Smooth,
                     },
                 );
             },

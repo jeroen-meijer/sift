@@ -20,6 +20,10 @@ pub use crate::audio::decode::DecodedAudio;
 pub use crate::audio::jit::save_clip;
 pub use crate::audio::peaks::{DEFAULT_BUCKETS, PeakData, generate_peaks, inspect_cached_peaks};
 pub use crate::audio::player::{OutputDeviceInfo, PlayerEngine, SamplePlayType};
+pub use crate::audio::spectrum::{
+    CHART_BANDS, FrequencyDistribution, FrequencyFilter, FrequencyMode, MAX_HZ, hz_at_fraction,
+    hz_fraction,
+};
 pub use crate::error::{AppError, AppResult};
 use crate::fs_ready::{Availability, classify_path};
 pub use crate::indexer::IndexProgress;
@@ -144,6 +148,15 @@ pub fn matching_samples(query: &SampleQuery) -> AppResult<Vec<i32>> {
     }
     let mut conn = open_read_only(&paths.db_path)?;
     crate::samples::matching_sample_ids(&mut conn, query)
+}
+
+pub fn frequency_distribution(query: &SampleQuery) -> AppResult<FrequencyDistribution> {
+    let paths = AppPaths::locate()?;
+    if !paths.db_path.try_exists()? {
+        return Ok(FrequencyDistribution::default());
+    }
+    let mut conn = open_read_only(&paths.db_path)?;
+    crate::samples::frequency_distribution(&mut conn, query)
 }
 
 pub fn render_drag_clip(source: &Path, start: f64, end: f64) -> AppResult<PathBuf> {
@@ -841,6 +854,8 @@ mod tests {
 
     #[test]
     fn native_analysis_reports_progress_and_updates_the_index() {
+        use crate::db::schema::sample_spectra::dsl as spectra;
+
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = AppPaths::for_test(directory.path());
         let pack = directory.path().join("pack");
@@ -888,5 +903,58 @@ mod tests {
         assert_eq!(sample.duration_ms, Some(100.));
         assert_eq!(sample.sample_rate, Some(8000));
         assert!(inspect_cached_peaks(&paths.peaks_dir, *id).is_some());
+        let band = FrequencyFilter {
+            low: 3000,
+            high: 4500,
+            mode: FrequencyMode::Only,
+        };
+        let query = SampleQuery {
+            frequency: Some(band),
+            ..Default::default()
+        };
+        let matches =
+            crate::samples::matching_sample_ids(&mut reader, &query).expect("frequency search");
+        assert_eq!(matches, vec![i32::try_from(*id).expect("sample id")]);
+        let counts = crate::samples::frequency_distribution(&mut reader, &SampleQuery::default())
+            .expect("frequency distribution");
+        assert_eq!((counts.analyzed, counts.total), (1, 1));
+
+        let db = Db::open(&paths).expect("open index for backfill fixture");
+        let sample_id = i32::try_from(*id).expect("sample id");
+        db.with_conn(|conn| {
+            diesel::delete(spectra::sample_spectra.find(sample_id)).execute(conn)?;
+            diesel::update(samples::table.find(sample_id))
+                .set((samples::bpm.eq(173.), samples::bpm_source.eq("user")))
+                .execute(conn)?;
+            Ok(())
+        })
+        .expect("simulate a library from before spectrum indexing");
+        assert_eq!(
+            analyze::list_analysis_queue_ids(&mut reader, &paths.peaks_dir).unwrap(),
+            [*id]
+        );
+        analyze::analyze_sample(
+            &db,
+            &paths.peaks_dir,
+            *id,
+            &AnalyzeMode::Normal,
+            (70., 180.),
+        )
+        .expect("backfill spectrum");
+        let restored = crate::samples::get_sample(&mut reader, *id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (restored.bpm, restored.bpm_source.as_deref()),
+            (Some(173.), Some("user"))
+        );
+        assert_eq!(
+            restored.tags.iter().map(|tag| tag.id).collect::<Vec<_>>(),
+            sample.tags.iter().map(|tag| tag.id).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            crate::samples::matching_sample_ids(&mut reader, &query).unwrap(),
+            [sample_id]
+        );
     }
 }

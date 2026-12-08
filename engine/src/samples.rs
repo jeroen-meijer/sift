@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use diesel::dsl::{exists, not, sql};
 use diesel::prelude::*;
@@ -6,7 +6,9 @@ use diesel::sql_types::Text;
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use serde::{Deserialize, Serialize};
 
+use crate::audio::spectrum::{FrequencyDistribution, FrequencyFilter, Spectrum};
 use crate::db::models::Sample;
+use crate::db::schema::sample_spectra::dsl as spectra;
 use crate::db::schema::sample_tags::dsl as sample_tags_dsl;
 use crate::db::schema::samples::dsl as samples_dsl;
 use crate::db::schema::tags::dsl as tags_dsl;
@@ -82,6 +84,7 @@ pub struct Query {
     pub sort_direction: String,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    pub frequency: Option<FrequencyFilter>,
 }
 
 fn sample_to_dto(s: Sample) -> SampleDto {
@@ -404,7 +407,84 @@ fn list_samples(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<Sam
 }
 
 pub fn matching_sample_ids(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<i32>> {
-    Ok(filtered_samples(query).select(samples_dsl::id).load(conn)?)
+    let Some(filter) = query.frequency else {
+        return Ok(filtered_samples(query).select(samples_dsl::id).load(conn)?);
+    };
+    let unpaged = Query {
+        limit: None,
+        offset: None,
+        ..query.clone()
+    };
+    let started = std::time::Instant::now();
+    let spectra = load_spectra(conn, &unpaged)?;
+    crate::profile_log::event(
+        "frequency.search_read",
+        started.elapsed(),
+        &format!("spectra={}", spectra.len()),
+    );
+    let matching = std::time::Instant::now();
+    let matches: HashSet<_> = spectra
+        .into_iter()
+        .filter_map(|(id, data)| filter.matches(&Spectrum::from_blob(&data)?).then_some(id))
+        .collect();
+    let ordered: Vec<i32> = filtered_samples(&unpaged)
+        .select(samples_dsl::id)
+        .load(conn)?;
+    crate::profile_log::event(
+        "frequency.search_match",
+        matching.elapsed(),
+        &format!(
+            "candidates={} matches={} low={} high={} mode={:?}",
+            ordered.len(),
+            matches.len(),
+            filter.low,
+            filter.high,
+            filter.mode
+        ),
+    );
+    let offset = usize::try_from(query.offset.unwrap_or_default().max(0)).unwrap_or(usize::MAX);
+    let limit = query
+        .limit
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or(usize::MAX);
+    Ok(ordered
+        .into_iter()
+        .filter(|id| matches.contains(id))
+        .skip(offset)
+        .take(limit)
+        .collect())
+}
+
+fn load_spectra(conn: &mut SqliteConnection, query: &Query) -> AppResult<Vec<(i32, Vec<u8>)>> {
+    Ok(spectra::sample_spectra
+        .filter(spectra::sample_id.eq_any(filtered_samples(query).select(samples_dsl::id)))
+        .select((spectra::sample_id, spectra::energy))
+        .load(conn)?)
+}
+
+pub fn frequency_distribution(
+    conn: &mut SqliteConnection,
+    query: &Query,
+) -> AppResult<FrequencyDistribution> {
+    let started = std::time::Instant::now();
+    let total: i64 = filtered_samples(query)
+        .select(diesel::dsl::count_star())
+        .first(conn)?;
+    let mut distribution = FrequencyDistribution {
+        total: usize::try_from(total).unwrap_or_default(),
+        ..FrequencyDistribution::default()
+    };
+    for (_, blob) in load_spectra(conn, query)? {
+        if let Some(spectrum) = Spectrum::from_blob(&blob) {
+            distribution.add(&spectrum);
+        }
+    }
+    crate::profile_log::event(
+        "frequency.histogram",
+        started.elapsed(),
+        &format!("candidates={total} analyzed={}", distribution.analyzed),
+    );
+    Ok(distribution)
 }
 
 /// Normalized lowercase key tokens that should match `key` (enharmonics + optional relatives).

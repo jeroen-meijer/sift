@@ -67,6 +67,7 @@ pub struct Workspace {
     pub sort: (Column, bool),
     pub columns: ColumnLayout,
     pub row_density: RowDensity,
+    pub compact_subtitles: bool,
     pub waveform_height: f32,
     pub sidebar_width: f32,
     pub inspector_open: bool,
@@ -259,6 +260,7 @@ impl Default for Workspace {
             sort: (Column::Name, false),
             columns: ColumnLayout::default(),
             row_density: RowDensity::default(),
+            compact_subtitles: true,
             filters: Filters::default(),
             waveform_height: 184.,
             sidebar_width: SIDEBAR_DEFAULT_WIDTH,
@@ -344,6 +346,7 @@ mod tests {
             waveform_height: 210.,
             sidebar_width: 336.,
             row_density: RowDensity::Tiny,
+            compact_subtitles: false,
             dismissed_update: Some(semver::Version::new(1, 0, 2)),
             ..Default::default()
         };
@@ -358,6 +361,7 @@ mod tests {
         assert_eq!(restored.waveform_height, 210.);
         assert_eq!(restored.sidebar_width, 336.);
         assert_eq!(restored.row_density, RowDensity::Tiny);
+        assert!(!restored.compact_subtitles);
         assert_eq!(restored.dismissed_update, state.dismissed_update);
         assert_eq!(restored.compact_size, [490., 680.]);
     }
@@ -366,6 +370,7 @@ mod tests {
     fn existing_workspaces_keep_standard_row_height() {
         let restored: Workspace = serde_json::from_str(r#"{"search":"kick"}"#).unwrap();
         assert_eq!(restored.row_density, RowDensity::Standard);
+        assert!(restored.compact_subtitles);
         assert_eq!(restored.sidebar_width, SIDEBAR_DEFAULT_WIDTH);
         assert_eq!(restored.search, "kick");
         assert!(restored.dismissed_update.is_none());

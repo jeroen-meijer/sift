@@ -160,6 +160,7 @@ struct Browser {
     expanded: BTreeSet<PathBuf>,
     folder_to_reveal: Option<PathBuf>,
     search_job: Worker<SampleQuery, (SampleQuery, Vec<i32>)>,
+    search_started: Instant,
     displayed_query: Option<SampleQuery>,
     export_job: Worker<ClipExport, ()>,
     drag_job: Worker<ClipRequest, PathBuf>,
@@ -237,6 +238,7 @@ impl Browser {
                     .map(|ids| (query, ids))
                     .map_err(|error| error.to_string())
             }),
+            search_started: Instant::now(),
             displayed_query: None,
             drag_job: Worker::new(ctx, "Could not prepare the clip.", |clip: ClipRequest| {
                 render_drag_clip(&clip.source, clip.region.0, clip.region.1)
@@ -336,6 +338,7 @@ impl Browser {
             return;
         };
         let previous_density = self.workspace.row_density;
+        let previous_subtitles = self.workspace.compact_subtitles;
         let result = settings.show(
             ctx,
             &mut self.workspace,
@@ -351,10 +354,11 @@ impl Browser {
                 self.library.samples.len(),
             ),
         );
-        if self.workspace.row_density != previous_density
+        if (self.workspace.row_density != previous_density
+            || self.workspace.compact_subtitles != previous_subtitles)
             && let Err(error) = self.workspace.save()
         {
-            self.notice = Some(format!("Could not save sample row height: {error}"));
+            self.notice = Some(format!("Could not save appearance settings: {error}"));
         }
         if result.device_changed {
             self.media.cancel_play();
@@ -536,6 +540,7 @@ impl Browser {
             self.workspace.favorites,
             self.workspace.sort,
         );
+        self.search_started = Instant::now();
         if let Err(error) = self.search_job.send(query) {
             self.notice = Some(error);
         }
@@ -1301,7 +1306,40 @@ impl Browser {
             if compact { 105. } else { 139. },
             if compact { 146. } else { 215. },
         );
-        let scope_rect = rect(left, scope_width);
+        let scope_rect = rect(left + CONTROL_HEIGHT + CONTROL_GAP, scope_width);
+        let folder = self.workspace.folder.as_deref();
+        let parent = folder
+            .and_then(std::path::Path::parent)
+            .filter(|path| self.library.folder(path).is_some());
+        let up_label = parent.map_or_else(
+            || "Up to All samples".into(),
+            |path| format!("Up to {}", self.library.scope_label(path)),
+        );
+        let up = ChromeButton {
+            style: ButtonStyle::Field,
+            ..ChromeButton::icon(
+                if folder.is_some() {
+                    &up_label
+                } else {
+                    "Go up one folder"
+                },
+                Icon::Up,
+            )
+        };
+        let up_ui = egui::UiBuilder::new().id_salt("folder navigation");
+        let up_ui = if folder.is_some() {
+            up_ui
+        } else {
+            up_ui.disabled()
+        };
+        let mut new_scope = ui
+            .scope_builder(up_ui, |ui| {
+                up.show(ui, rect(left, CONTROL_HEIGHT), "parent folder")
+                    .on_hover_text(&up_label)
+                    .clicked()
+            })
+            .inner
+            .then(|| parent.map(std::path::Path::to_owned));
         let scope_button = ChromeButton {
             style: ButtonStyle::Field,
             trailing: Some(Icon::Down),
@@ -1315,7 +1353,6 @@ impl Browser {
                     .as_ref()
                     .map_or_else(|| scope.to_owned(), |path| path.display().to_string()),
             );
-        let mut new_scope = None;
         egui::Popup::menu(&scope_button).show_animated(|ui| {
             let (_, row) = ui.allocate_space(vec2(238., CONTROL_HEIGHT));
             if ChromeButton::labeled("All samples", None)
@@ -1528,6 +1565,7 @@ impl eframe::App for Browser {
         }
         match self.analysis.poll(ctx) {
             Ok(Some(rows)) if !rows.is_empty() => {
+                self.omnibox.invalidate_frequency_counts();
                 for row in rows {
                     if let Some(index) = self.library.patch_metadata(row) {
                         let sample = &self.library.samples[index];
@@ -1635,6 +1673,13 @@ impl eframe::App for Browser {
                         .iter()
                         .filter_map(|&id| self.library.sample_index(id))
                         .collect();
+                    if query.frequency.is_some() {
+                        profile_log::event(
+                            "frequency.search_visible",
+                            self.search_started.elapsed(),
+                            &format!("rows={}", self.visible.len()),
+                        );
+                    }
                     if self.displayed_query.as_ref() != Some(&query)
                         && self.scroll_rows == ScrollRows::Keep
                     {
@@ -1956,8 +2001,10 @@ impl eframe::App for Browser {
             scroll_rows: std::mem::take(&mut self.scroll_rows),
             compact: mode == View::Compact,
             spectral: self.workspace.transport.colored_waveforms,
+            waveform_style: self.workspace.transport.waveform_style,
             filters: &self.workspace.filters,
             density: self.workspace.row_density,
+            compact_subtitles: self.workspace.compact_subtitles,
             search: self
                 .displayed_query
                 .as_ref()
@@ -1991,6 +2038,11 @@ impl eframe::App for Browser {
             }
             Some(TableAction::Play(index)) if self.chosen == Some(index) => self.play_toggle(),
             Some(TableAction::Play(index)) => self.select(index, true),
+            Some(TableAction::PlayFromWaveform(index, position)) => {
+                self.select(index, false);
+                self.set_region(None);
+                self.start(position);
+            }
             Some(TableAction::Drag(index)) => {
                 if !self
                     .selected_ids
@@ -2037,6 +2089,7 @@ impl eframe::App for Browser {
                 message: &self.message,
                 mono: self.workspace.transport.summed_mono,
                 spectral: self.workspace.transport.colored_waveforms,
+                style: self.workspace.transport.waveform_style,
             },
         };
         let (action, gesture, resize) = detail.show(

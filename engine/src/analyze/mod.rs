@@ -20,8 +20,10 @@ use work::AnalysisSink;
 
 use crate::audio::decode::{OpenedAudio, decode_all, open_audio, write_technical_info};
 use crate::audio::peaks::{self, DEFAULT_BUCKETS};
+use crate::audio::spectrum;
 use crate::audio::to_mono;
 use crate::db::models::SampleTag;
+use crate::db::schema::sample_spectra::dsl as spectra;
 use crate::db::schema::sample_tags::dsl as sample_tags_dsl;
 use crate::db::schema::samples::dsl as samples_dsl;
 use crate::db::schema::tag_rejects::dsl as rejects_dsl;
@@ -598,6 +600,8 @@ struct SampleGate {
     missing: bool,
     availability: String,
     analyzed_at: Option<String>,
+    file_stamp: (Option<i64>, Option<i64>),
+    has_spectrum: bool,
 }
 
 /// Analyze one sample. Decode outside the DB mutex; only short writes hold the lock.
@@ -618,9 +622,6 @@ pub fn analyze_sample(
     let seq = ANALYZE_SEQ.fetch_add(1, Ordering::Relaxed);
     let detail = seq.is_multiple_of(ANALYZE_DETAIL_EVERY);
 
-    // Catalog enrich before decode so empty fields fill without peaks work.
-    let _ = enrich::enrich_sample(db, sample_id, false);
-
     let gate = db
         .with_conn(|conn| load_sample_gate(conn, sample_id))?
         .ok_or_else(|| AppError::msg("sample not found"))?;
@@ -630,6 +631,11 @@ pub fn analyze_sample(
     let path = Path::new(&gate.path);
 
     let peaks_only = matches!(mode, AnalyzeMode::Normal) && gate.analyzed_at.is_some();
+    let backfilling_spectrum = peaks_only && !gate.has_spectrum;
+    let spectrum_only = backfilling_spectrum && peaks::has_current_peakfile(peaks_dir, sample_id);
+    if !backfilling_spectrum {
+        let _ = enrich::enrich_sample(db, sample_id, false);
+    }
 
     let stat_start = Instant::now();
     let exists = path.exists();
@@ -666,31 +672,58 @@ pub fn analyze_sample(
         );
     }
 
-    let mono = to_mono(&pcm);
-    let peaks_start = Instant::now();
-    match peaks::cache_peaks_from_decoded_with_mono(
-        peaks_dir,
-        sample_id,
-        &pcm,
-        &mono,
-        DEFAULT_BUCKETS,
-    ) {
-        Ok(_) => {
-            if detail {
+    let spectrum_start = Instant::now();
+    let spectrum = spectrum::analyze(&pcm).to_blob();
+    crate::profile_log::event(
+        "frequency.analyze",
+        spectrum_start.elapsed(),
+        &format!(
+            "id={sample_id} frames={} rate={} backfill={backfilling_spectrum}",
+            pcm.frame_count(),
+            pcm.sample_rate
+        ),
+    );
+    let mono = if spectrum_only {
+        Vec::new()
+    } else {
+        to_mono(&pcm)
+    };
+    if !spectrum_only {
+        let peaks_start = Instant::now();
+        match peaks::cache_peaks_from_decoded_with_mono(
+            peaks_dir,
+            sample_id,
+            &pcm,
+            &mono,
+            DEFAULT_BUCKETS,
+        ) {
+            Ok(_) => {
+                if detail {
+                    crate::profile_log::event(
+                        "analyze.peaks",
+                        peaks_start.elapsed(),
+                        &format!("id={sample_id}"),
+                    );
+                }
+            }
+            Err(e) => {
                 crate::profile_log::event(
-                    "analyze.peaks",
+                    "analyze.peaks_err",
                     peaks_start.elapsed(),
-                    &format!("id={sample_id}"),
+                    &format!("id={sample_id} err={e}"),
                 );
             }
         }
-        Err(e) => {
-            crate::profile_log::event(
-                "analyze.peaks_err",
-                peaks_start.elapsed(),
-                &format!("id={sample_id} err={e}"),
-            );
-        }
+    }
+
+    if backfilling_spectrum {
+        let result = db.with_conn(|conn| write_spectrum(conn, sample_id, &gate, &spectrum));
+        crate::profile_log::event(
+            "frequency.backfill",
+            total.elapsed(),
+            &format!("id={sample_id}"),
+        );
+        return result;
     }
 
     let tech = pcm.tech();
@@ -698,7 +731,12 @@ pub fn analyze_sample(
 
     if peaks_only {
         let db_start = Instant::now();
-        db.with_conn(|conn| write_technical_info(conn, sample_id, path, &tech))?;
+        db.with_conn(|conn| {
+            conn.transaction::<_, AppError, _>(|conn| {
+                write_technical_info(conn, sample_id, path, &tech)?;
+                write_spectrum(conn, sample_id, &gate, &spectrum)
+            })
+        })?;
         if detail {
             crate::profile_log::event(
                 "analyze.db_write",
@@ -742,6 +780,7 @@ pub fn analyze_sample(
     db.with_conn(|conn| {
         conn.transaction::<_, AppError, _>(|conn| {
             write_technical_info(conn, sample_id, path, &tech)?;
+            write_spectrum(conn, sample_id, &gate, &spectrum)?;
             write_creative_fields(
                 conn,
                 sample_id,
@@ -995,25 +1034,60 @@ type CreativeLiveTuple = (
     Option<String>,
 );
 
+fn write_spectrum(
+    conn: &mut SqliteConnection,
+    sample_id: i64,
+    gate: &SampleGate,
+    energy: &[u8],
+) -> AppResult<()> {
+    if load_sample_gate(conn, sample_id)?
+        .is_some_and(|live| live.path == gate.path && live.file_stamp == gate.file_stamp)
+    {
+        diesel::insert_into(spectra::sample_spectra)
+            .values((
+                spectra::sample_id.eq(id_from_i64(sample_id)?),
+                spectra::energy.eq(energy),
+            ))
+            .on_conflict(spectra::sample_id)
+            .do_update()
+            .set(spectra::energy.eq(energy))
+            .execute(conn)?;
+    }
+    Ok(())
+}
+
 fn load_sample_gate(conn: &mut SqliteConnection, id: i64) -> AppResult<Option<SampleGate>> {
-    let row: Option<(String, i32, String, Option<String>)> = samples_dsl::samples
-        .find(id_from_i64(id)?)
+    type GateRow = (
+        String,
+        i32,
+        String,
+        Option<String>,
+        (Option<i64>, Option<i64>),
+        Option<i32>,
+    );
+    let row: Option<GateRow> = samples_dsl::samples
+        .left_join(spectra::sample_spectra)
+        .filter(samples_dsl::id.eq(id_from_i64(id)?))
         .select((
             samples_dsl::path,
             samples_dsl::missing,
             samples_dsl::availability,
             samples_dsl::analyzed_at,
+            (samples_dsl::mtime_ms, samples_dsl::size_bytes),
+            spectra::sample_id.nullable(),
         ))
         .first(conn)
         .optional()?;
-    Ok(
-        row.map(|(path, missing, availability, analyzed_at)| SampleGate {
+    Ok(row.map(
+        |(path, missing, availability, analyzed_at, file_stamp, spectrum_id)| SampleGate {
             path,
             missing: missing != 0,
             availability,
             analyzed_at,
-        }),
-    )
+            file_stamp,
+            has_spectrum: spectrum_id.is_some(),
+        },
+    ))
 }
 
 fn load_creative_live(conn: &mut SqliteConnection, id: i64) -> AppResult<Option<CreativeLive>> {
@@ -1064,16 +1138,24 @@ pub fn list_analysis_queue_ids(
     conn: &mut SqliteConnection,
     peaks_dir: &Path,
 ) -> AppResult<Vec<i64>> {
-    let rows: Vec<(i32, Option<String>)> = samples_dsl::samples
+    let rows: Vec<(i32, Option<String>, Option<i32>)> = samples_dsl::samples
+        .left_join(spectra::sample_spectra)
         .filter(samples_dsl::missing.eq(0))
         .filter(samples_dsl::availability.eq(Availability::Local.as_str()))
-        .select((samples_dsl::id, samples_dsl::analyzed_at))
+        .select((
+            samples_dsl::id,
+            samples_dsl::analyzed_at,
+            spectra::sample_id.nullable(),
+        ))
         .order(samples_dsl::id.asc())
         .load(conn)?;
     let mut ids = Vec::new();
-    for (id, analyzed_at) in rows {
+    for (id, analyzed_at, spectrum_id) in rows {
         let sample_id = id_to_i64(id);
-        if analyzed_at.is_none() || !peaks::has_current_peakfile(peaks_dir, sample_id) {
+        if spectrum_id.is_none()
+            || analyzed_at.is_none()
+            || !peaks::has_current_peakfile(peaks_dir, sample_id)
+        {
             ids.push(sample_id);
         }
     }
@@ -1419,22 +1501,27 @@ fn filter_analysis_queue_ids(
         let Ok(id) = id_from_i64(sample_id) else {
             continue;
         };
-        let row: Option<(i32, String, Option<String>)> = samples_dsl::samples
-            .find(id)
+        let row: Option<(i32, String, Option<String>, Option<i32>)> = samples_dsl::samples
+            .left_join(spectra::sample_spectra)
+            .filter(samples_dsl::id.eq(id))
             .select((
                 samples_dsl::missing,
                 samples_dsl::availability,
                 samples_dsl::analyzed_at,
+                spectra::sample_id.nullable(),
             ))
             .first(conn)
             .optional()?;
-        let Some((missing, availability, analyzed_at)) = row else {
+        let Some((missing, availability, analyzed_at, spectrum_id)) = row else {
             continue;
         };
         if missing != 0 || availability != Availability::Local.as_str() {
             continue;
         }
-        if analyzed_at.is_none() || !peaks::has_current_peakfile(peaks_dir, sample_id) {
+        if spectrum_id.is_none()
+            || analyzed_at.is_none()
+            || !peaks::has_current_peakfile(peaks_dir, sample_id)
+        {
             out.push(sample_id);
         }
     }

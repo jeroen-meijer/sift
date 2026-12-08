@@ -2,7 +2,10 @@ use std::path::Path;
 
 use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
-use sift_engine::browser::{SampleQuery, TagNode, matching_samples, read_tags};
+use sift_engine::browser::{
+    CHART_BANDS, FrequencyDistribution, FrequencyFilter, FrequencyMode, MAX_HZ, SampleQuery,
+    TagNode, frequency_distribution, hz_at_fraction, hz_fraction, matching_samples, read_tags,
+};
 
 use crate::chrome::PopupMotion as _;
 use crate::chrome::{self, ButtonStyle, CONTROL_HEIGHT, ChromeButton, Icon};
@@ -18,6 +21,7 @@ pub struct Filters {
     relative_key: bool,
     sample_type: Option<String>,
     tags: Vec<TagFilter>,
+    frequency: Option<FrequencyFilter>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -161,6 +165,7 @@ impl Filters {
         usize::from(self.bpm.0.is_some())
             + usize::from(self.key.is_some())
             + usize::from(self.sample_type.is_some())
+            + usize::from(self.frequency.is_some())
             + usize::from(!self.tags.is_empty())
     }
 
@@ -210,6 +215,7 @@ impl Filters {
                 .is_some_and(|key| key.mode == Mode::Either),
             relative_key: self.relative_key,
             sample_type: self.sample_type.clone(),
+            frequency: self.frequency,
             favorites_only: favorites,
             sort_column: sort.0.sort_key().into(),
             sort_direction: if sort.1 { "desc".into() } else { "asc".into() },
@@ -258,6 +264,16 @@ impl Filters {
             );
             chips.push((Kind::Bpm, value));
         }
+        if let Some(band) = self.frequency {
+            let mode = match band.mode {
+                FrequencyMode::Contains => "Has",
+                FrequencyMode::Only => "Only",
+            };
+            chips.push((
+                Kind::Frequency,
+                format!("{mode} {}", frequency_label(band.low, band.high)),
+            ));
+        }
         if let Some(key) = &self.key {
             chips.push((Kind::Key, key.label()));
         }
@@ -279,6 +295,7 @@ impl Filters {
     fn clear(&mut self, kind: Kind) {
         match kind {
             Kind::Bpm => self.bpm = (None, None),
+            Kind::Frequency => self.frequency = None,
             Kind::Key => self.key = None,
             Kind::Tag => self.tags.clear(),
             Kind::Type => self.sample_type = None,
@@ -290,17 +307,19 @@ impl Filters {
 enum Kind {
     Tag,
     Bpm,
+    Frequency,
     Key,
     Type,
 }
 
 impl Kind {
-    const ALL: [Self; 4] = [Self::Bpm, Self::Key, Self::Type, Self::Tag];
+    const ALL: [Self; 5] = [Self::Bpm, Self::Key, Self::Frequency, Self::Type, Self::Tag];
 
     fn title(self) -> &'static str {
         match self {
             Self::Tag => "Tags",
             Self::Bpm => "BPM",
+            Self::Frequency => "Frequency content",
             Self::Key => "Key",
             Self::Type => "Type",
         }
@@ -310,6 +329,7 @@ impl Kind {
         match self {
             Self::Tag => Icon::Tag,
             Self::Bpm => Icon::Tempo,
+            Self::Frequency => Icon::Spectrum,
             Self::Key => Icon::Music,
             Self::Type => Icon::Shape,
         }
@@ -317,8 +337,9 @@ impl Kind {
 
     fn aliases(self) -> &'static [&'static str] {
         match self {
-            Self::Tag => &["tag", "#"],
+            Self::Tag => &["t", "tag", "#"],
             Self::Bpm => &["b", "bpm"],
+            Self::Frequency => &["f", "freq"],
             Self::Key => &["k", "key"],
             Self::Type => &["type"],
         }
@@ -405,6 +426,32 @@ fn range(low: &str, high: &str) -> Option<(Option<f64>, Option<f64>)> {
     Some((Some(low.min(high)), Some(low.max(high))))
 }
 
+fn frequency_range(low: &str, high: &str, mode: FrequencyMode) -> Option<FrequencyFilter> {
+    let low = if low.trim().is_empty() {
+        0
+    } else {
+        low.trim().parse().ok()?
+    };
+    let high = if high.trim().is_empty() {
+        MAX_HZ
+    } else {
+        high.trim().parse().ok()?
+    };
+    FrequencyFilter::new(low, high, mode)
+}
+
+fn frequency_label(low: u16, high: u16) -> String {
+    let khz = |hz: u16| {
+        let value = format!("{:.3}", f64::from(hz) / 1000.);
+        value.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    match (low, high) {
+        (_, 0..=999) => format!("{low}–{high} Hz"),
+        (0 | 1000.., _) => format!("{}–{} kHz", khz(low), khz(high)),
+        _ => format!("{low} Hz–{} kHz", khz(high)),
+    }
+}
+
 fn apply_token(filters: &mut Filters, word: &str) -> bool {
     if let Some(path) = word.strip_prefix("-#").filter(|p| !p.is_empty()) {
         filters.set_tag(path.into(), true);
@@ -416,7 +463,7 @@ fn apply_token(filters: &mut Filters, word: &str) -> bool {
     }
     if let Some((prefix, value)) = word.split_once(':') {
         return match prefix.to_ascii_lowercase().as_str() {
-            "tag" if !value.is_empty() => {
+            "t" | "tag" if !value.is_empty() => {
                 filters.set_tag(value.into(), false);
                 true
             }
@@ -427,6 +474,12 @@ fn apply_token(filters: &mut Filters, word: &str) -> bool {
                     true
                 })
             }
+            "f" | "freq" => value.split_once(['-', '–']).is_some_and(|(low, high)| {
+                frequency_range(low, high, FrequencyMode::Contains).is_some_and(|band| {
+                    filters.frequency = Some(band);
+                    true
+                })
+            }),
             "k" | "key" => parse_key(value).is_some_and(|value| {
                 filters.key = Some(value);
                 true
@@ -480,6 +533,8 @@ struct Editor {
     key_mode: Mode,
     facets_requested: bool,
     facets: Option<Facets>,
+    frequency_mode: FrequencyMode,
+    frequency_counts: Option<Result<FrequencyDistribution, String>>,
 }
 
 #[derive(Default)]
@@ -517,6 +572,12 @@ impl Editor {
                 value = filters.bpm.0.map_or(String::new(), |n| format!("{n:.0}"));
                 end = filters.bpm.1.map_or(String::new(), |n| format!("{n:.0}"));
             }
+            Kind::Frequency => {
+                if let Some(band) = filters.frequency {
+                    value = band.low.to_string();
+                    end = band.high.to_string();
+                }
+            }
             Kind::Key => value = filters.key.as_ref().map_or(String::new(), Key::label),
             _ => {}
         }
@@ -532,6 +593,22 @@ impl Editor {
             key_mode: filters.key.as_ref().map_or(Mode::Either, |key| key.mode),
             facets_requested: false,
             facets: None,
+            frequency_mode: filters
+                .frequency
+                .map_or(FrequencyMode::Contains, |band| band.mode),
+            frequency_counts: None,
+        }
+    }
+
+    fn update_frequency(&mut self, filters: &mut Filters) {
+        if self.value.trim().is_empty() && self.end.trim().is_empty() {
+            filters.clear(Kind::Frequency);
+            self.invalid = false;
+        } else if let Some(band) = frequency_range(&self.value, &self.end, self.frequency_mode) {
+            filters.frequency = Some(band);
+            self.invalid = false;
+        } else {
+            self.invalid = true;
         }
     }
 
@@ -580,6 +657,7 @@ pub struct Omnibox {
     tag_error: Option<String>,
     tag_loader: Worker<(), Vec<TagNode>>,
     facet_loader: Worker<SampleQuery, Vec<i32>>,
+    frequency_loader: Worker<SampleQuery, FrequencyDistribution>,
 }
 
 impl Omnibox {
@@ -597,11 +675,22 @@ impl Omnibox {
             facet_loader: Worker::new(ctx, "Could not read filter counts.", |query| {
                 matching_samples(&query).map_err(|error| error.to_string())
             }),
+            frequency_loader: Worker::new(ctx, "Could not read frequency counts.", |query| {
+                frequency_distribution(&query).map_err(|error| error.to_string())
+            }),
         }
     }
 
     pub fn blocks_library_keys(&self) -> bool {
         self.editor.is_some() || self.menu_open
+    }
+
+    pub fn invalidate_frequency_counts(&mut self) {
+        if let Some(editor) = &mut self.editor
+            && editor.kind == Kind::Frequency
+        {
+            editor.facets_requested = false;
+        }
     }
 
     pub fn focus_search(&mut self, ui: &Ui) {
@@ -629,6 +718,7 @@ impl Omnibox {
         self.menu_open = false;
         self.suggestions = false;
         self.facet_loader.cancel();
+        self.frequency_loader.cancel();
         self.editor = Some(Editor::new(kind, anchor, filters));
         if kind == Kind::Tag {
             self.tag_error = self.tag_loader.send(()).err();
@@ -694,9 +784,12 @@ impl Omnibox {
         }
         if !compact {
             for (kind, label) in &chips {
-                let width = ChromeButton::labeled(label, None)
-                    .label_width(ui.painter())
-                    .min(130.);
+                let label_width = ChromeButton::labeled(label, None).label_width(ui.painter());
+                let width = if *kind == Kind::Frequency {
+                    label_width
+                } else {
+                    label_width.min(130.)
+                };
                 let toggle = match kind {
                     Kind::Bpm if has_bpm => Some(("Half or double", half_double)),
                     Kind::Key if has_relative => Some(("Relative", relative)),
@@ -724,10 +817,12 @@ impl Omnibox {
                     },
                 );
                 let button = Rect::from_min_max(rect.min, rect.max - vec2(20. + toggle_width, 0.));
-                if ChromeButton::labeled(label, None)
-                    .show(ui, button, ("chip", kind.title()))
-                    .clicked()
-                {
+                let chip =
+                    ChromeButton::labeled(label, None).show(ui, button, ("chip", kind.title()));
+                if *kind == Kind::Frequency && button.width() < label_width {
+                    chip.clone().on_hover_text(label);
+                }
+                if chip.clicked() {
                     editor_request = Some((*kind, rect));
                 }
                 if let Some((label, checked)) = toggle {
@@ -950,19 +1045,26 @@ impl Omnibox {
             self.edit(kind, anchor, filters);
         }
         if let Some(editor) = &mut self.editor {
-            if matches!(editor.kind, Kind::Bpm | Kind::Key) && !editor.facets_requested {
+            if matches!(editor.kind, Kind::Bpm | Kind::Key | Kind::Frequency)
+                && !editor.facets_requested
+            {
                 editor.facets_requested = true;
                 let mut other_filters = filters.clone();
                 other_filters.clear(editor.kind);
-                let _ = self.facet_loader.send(other_filters.query(
-                    search,
-                    scope,
-                    favorites,
-                    (Column::Name, false),
-                ));
+                let query = other_filters.query(search, scope, favorites, (Column::Name, false));
+                if editor.kind == Kind::Frequency {
+                    if let Err(error) = self.frequency_loader.send(query) {
+                        editor.frequency_counts = Some(Err(error));
+                    }
+                } else {
+                    let _ = self.facet_loader.send(query);
+                }
             }
             if let Some(Ok(ids)) = self.facet_loader.poll() {
                 editor.facets = Some(Facets::for_rows(library, ids));
+            }
+            if let Some(counts) = self.frequency_loader.poll() {
+                editor.frequency_counts = Some(counts);
             }
             let before = filters.clone();
             let close = show_editor(ui, editor, filters, &self.tags, self.tag_error.as_deref());
@@ -1038,11 +1140,16 @@ fn show_editor(
 ) -> bool {
     let colors = chrome::palette(ui.ctx());
     let mut open = true;
-    popover(ui, "filter editor", editor.anchor, 278.)
+    let width = if editor.kind == Kind::Frequency {
+        (ui.ctx().content_rect().width() - 24.).clamp(278., 508.)
+    } else {
+        278.
+    };
+    popover(ui, "filter editor", editor.anchor, width)
         .open_bool(&mut open)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_animated(|ui| {
-            ui.set_width(278.);
+            ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 7.;
             let mut close = false;
             chrome::heading_label(ui, editor.kind.title(), 15.);
@@ -1098,6 +1205,9 @@ fn show_editor(
                         .as_ref()
                         .map_or([0; 32], |facets| facets.tempo);
                     tempo_range(ui, editor, filters, &bins);
+                }
+                Kind::Frequency => {
+                    frequency_editor(ui, editor, filters, &mut tab);
                 }
                 Kind::Key => {
                     if field(
@@ -1290,6 +1400,7 @@ fn show_editor(
                 if editor.invalid {
                     ui.label(match editor.kind {
                         Kind::Bpm => "Enter a BPM from 20 to 300.",
+                        Kind::Frequency => "Enter a range within 0–20,000 Hz.",
                         _ => "Enter a key such as C major or F# minor.",
                     });
                 }
@@ -1317,6 +1428,242 @@ pub fn tempo_bins(values: impl IntoIterator<Item = f64>) -> [u32; 32] {
         bins[index] += 1;
     }
     bins
+}
+
+fn frequency_editor(ui: &mut Ui, editor: &mut Editor, filters: &mut Filters, tab: &mut bool) {
+    let colors = chrome::palette(ui.ctx());
+    let focus = ui.memory(|memory| memory.focused());
+    let field_width = (ui.available_width() - 248.) / 2.;
+    let (low, high, mode) = ui
+        .horizontal(|ui| {
+            let low = ui
+                .vertical(|ui| {
+                    ui.label("From (Hz)");
+                    field(ui, &mut editor.value, "0", field_width, &mut editor.focus)
+                })
+                .inner;
+            ui.add_space(8.);
+            let high = ui
+                .vertical(|ui| {
+                    ui.label("To (Hz)");
+                    field(ui, &mut editor.end, "20,000", field_width, &mut false)
+                })
+                .inner;
+            ui.add_space(8.);
+            let mode = ui
+                .vertical(|ui| {
+                    ui.label("Match");
+                    chrome::segmented(
+                        ui,
+                        editor.frequency_mode,
+                        &[
+                            (FrequencyMode::Contains, "Has content"),
+                            (FrequencyMode::Only, "Only in band"),
+                        ],
+                    )
+                })
+                .inner;
+            (low, high, mode)
+        })
+        .inner;
+    if *tab && focus == Some(low.id) && !ui.input(|input| input.modifiers.shift) {
+        high.request_focus();
+        *tab = false;
+    } else if *tab && focus == Some(high.id) && ui.input(|input| input.modifiers.shift) {
+        low.request_focus();
+        *tab = false;
+    }
+
+    if low.changed() || high.changed() || mode != editor.frequency_mode {
+        editor.frequency_mode = mode;
+        editor.update_frequency(filters);
+    }
+    let bins = editor
+        .frequency_counts
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .map_or([0; CHART_BANDS], |distribution| distribution.counts);
+    frequency_plot(ui, editor, filters, &bins);
+
+    ui.label(
+        egui::RichText::new(match mode {
+            FrequencyMode::Contains => "Sounds in this range may have content elsewhere.",
+            FrequencyMode::Only => "Skips sounds with noticeable content outside the range.",
+        })
+        .size(11.)
+        .color(colors.muted),
+    );
+    let status = match &editor.frequency_counts {
+        None => Some("Loading frequency counts…"),
+        Some(Err(_)) => Some("Frequency counts are unavailable."),
+        _ => None,
+    };
+    if let Some(status) = status {
+        ui.label(egui::RichText::new(status).size(11.).color(colors.muted));
+    }
+}
+
+fn frequency_plot(
+    ui: &mut Ui,
+    editor: &mut Editor,
+    filters: &mut Filters,
+    bins: &[u32; CHART_BANDS],
+) {
+    let colors = chrome::palette(ui.ctx());
+    let (_, panel) = ui.allocate_space(vec2(ui.available_width(), 136.));
+    let plot = Rect::from_min_max(panel.min + vec2(10., 8.), panel.max - vec2(10., 22.));
+    let response = ui.interact(
+        plot,
+        ui.scope_id().with("frequency plot"),
+        egui::Sense::click_and_drag(),
+    );
+    let x = |hz: u16| egui::lerp(plot.x_range(), hz_fraction(f64::from(hz)) as f32);
+    let hz = |position: f32| {
+        let fraction = egui::remap_clamp(position, plot.x_range(), 0. ..=1.);
+        if fraction == 0. {
+            0
+        } else {
+            hz_at_fraction(f64::from(fraction)).round() as u16
+        }
+    };
+    let selection = |editor: &Editor, filters: &Filters| {
+        frequency_range(&editor.value, &editor.end, editor.frequency_mode)
+            .filter(|_| !editor.value.is_empty() || !editor.end.is_empty())
+            .or(filters.frequency)
+    };
+    let edge_to_keep = |position: f32, selection: Option<FrequencyFilter>| {
+        selection.and_then(|band| {
+            let left = (position - x(band.low)).abs();
+            let right = (position - x(band.high)).abs();
+            (left.min(right) <= 7.).then_some(if left <= right { band.high } else { band.low })
+        })
+    };
+    let anchor = response.id.with("frequency selection anchor");
+    if response.drag_started_by(egui::PointerButton::Primary)
+        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
+    {
+        let fixed =
+            edge_to_keep(origin.x, selection(editor, filters)).unwrap_or_else(|| hz(origin.x));
+        ui.data_mut(|data| data.insert_temp(anchor, fixed));
+    }
+    let fixed = ui.data_mut(|data| data.get_temp::<u16>(anchor));
+    if let (Some(fixed), Some(pointer)) = (fixed, response.interact_pointer_pos()) {
+        let moving = hz(pointer.x);
+        if moving != fixed {
+            editor.value = moving.min(fixed).to_string();
+            editor.end = moving.max(fixed).to_string();
+        }
+    }
+    if response.drag_stopped() && fixed.is_some() {
+        ui.data_mut(|data| data.remove::<u16>(anchor));
+        editor.update_frequency(filters);
+    }
+    let selected = selection(editor, filters);
+    if let Some(pointer) = response.hover_pos() {
+        ui.ctx()
+            .set_cursor_icon(if edge_to_keep(pointer.x, selected).is_some() {
+                egui::CursorIcon::ResizeHorizontal
+            } else {
+                egui::CursorIcon::Crosshair
+            });
+    }
+
+    let painter = ui.painter();
+    painter.rect_filled(panel, 7., colors.well);
+    painter.rect_stroke(
+        panel,
+        7.,
+        Stroke::new(1., colors.divider),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(band) = selected {
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(x(band.low), plot.top()),
+                pos2(x(band.high), plot.bottom()),
+            ),
+            0.,
+            colors.active,
+        );
+    }
+    for decade in [10, 100, 1_000, 10_000] {
+        for multiple in 1..10 {
+            let hz = u32::from(decade as u16) * multiple;
+            if hz >= u32::from(MAX_HZ) {
+                break;
+            }
+            let major = multiple == 1;
+            painter.vline(
+                x(hz as u16),
+                plot.y_range(),
+                Stroke::new(
+                    1.,
+                    if major {
+                        colors.wave_grid_bar
+                    } else {
+                        colors.wave_grid
+                    },
+                ),
+            );
+        }
+    }
+    for fraction in [0., 0.33, 0.67, 1.] {
+        painter.hline(
+            plot.x_range(),
+            egui::lerp(plot.y_range(), fraction),
+            Stroke::new(1., colors.wave_grid),
+        );
+    }
+    let max = bins.iter().copied().max().unwrap_or_default().max(1) as f32;
+    let point = |fraction, count: u32| {
+        pos2(
+            egui::lerp(plot.x_range(), fraction),
+            plot.bottom() - plot.height() * count as f32 / max,
+        )
+    };
+    let mut points = Vec::with_capacity(CHART_BANDS + 2);
+    points.push(point(0., bins[0]));
+    points.extend(
+        bins.iter()
+            .enumerate()
+            .map(|(i, &count)| point((i as f32 + 0.5) / CHART_BANDS as f32, count)),
+    );
+    points.push(point(1., bins[CHART_BANDS - 1]));
+    let mut area = egui::Mesh::default();
+    let fill = colors.accent.gamma_multiply(0.18);
+    for (i, &point) in points.iter().enumerate() {
+        area.colored_vertex(point, fill);
+        area.colored_vertex(pos2(point.x, plot.bottom()), fill);
+        if i > 0 {
+            let index = 2 * (i as u32 - 1);
+            area.add_triangle(index, index + 1, index + 2);
+            area.add_triangle(index + 1, index + 2, index + 3);
+        }
+    }
+    painter.add(egui::Shape::mesh(area));
+    painter.add(egui::Shape::line(points, Stroke::new(1.5, colors.accent)));
+    if let Some(band) = selected {
+        for hz in [band.low, band.high] {
+            painter.vline(x(hz), plot.y_range(), Stroke::new(1.5, colors.accent));
+            painter.circle_filled(pos2(x(hz), plot.center().y), 3., colors.accent);
+        }
+    }
+    for (hz, label, align) in [
+        (0, "0", Align2::LEFT_CENTER),
+        (100, "100", Align2::CENTER_CENTER),
+        (1000, "1k", Align2::CENTER_CENTER),
+        (10000, "10k", Align2::RIGHT_CENTER),
+        (MAX_HZ, "20k Hz", Align2::RIGHT_CENTER),
+    ] {
+        chrome::text(
+            painter,
+            pos2(x(hz), panel.bottom() - 11.),
+            align,
+            label,
+            11.,
+            colors.muted,
+        );
+    }
 }
 
 fn tempo_range(ui: &mut Ui, editor: &mut Editor, filters: &mut Filters, bins: &[u32; 32]) {
@@ -1464,6 +1811,62 @@ fn toggle_tag(filters: &mut Filters, path: &str, excluded: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frequency_chip_keeps_both_endpoints_without_rounding() {
+        assert_eq!(frequency_label(2620, 20_000), "2.62–20 kHz");
+        assert_eq!(frequency_label(80, 999), "80–999 Hz");
+        assert_eq!(frequency_label(80, 1001), "80 Hz–1.001 kHz");
+        assert_eq!(frequency_label(0, 20_000), "0–20 kHz");
+    }
+
+    #[test]
+    fn frequency_plot_commits_the_dragged_range_on_release() {
+        let ctx = egui::Context::default();
+        let mut filters = Filters::default();
+        let mut editor = Editor::new(Kind::Frequency, Rect::ZERO, &filters);
+        let mut frame = |events| {
+            let mut plot = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(550., 350.))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let top = ui.next_widget_position();
+                    plot = Rect::from_min_size(
+                        top + vec2(10., 8.),
+                        vec2(ui.available_width() - 20., 106.),
+                    );
+                    frequency_plot(ui, &mut editor, &mut filters, &[0; CHART_BANDS]);
+                },
+            );
+            output.textures_delta.clear();
+            (plot, filters.frequency)
+        };
+        let (plot, _) = frame(vec![]);
+        let point = |hz: f64| {
+            pos2(
+                egui::lerp(plot.x_range(), hz_fraction(hz) as f32),
+                plot.center().y,
+            )
+        };
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let start = point(200.);
+        let end = point(2_000.);
+        frame(vec![egui::Event::PointerMoved(start), pointer(start, true)]);
+        assert!(frame(vec![egui::Event::PointerMoved(end)]).1.is_none());
+        assert_eq!(
+            frame(vec![pointer(end, false)]).1,
+            FrequencyFilter::new(200, 2000, FrequencyMode::Contains)
+        );
+    }
 
     #[test]
     fn filter_editors_keep_the_last_valid_values_while_typing() {
@@ -1622,6 +2025,18 @@ mod tests {
         assert_eq!(range("20", ""), Some((Some(20.), Some(22.))));
         assert_eq!(range("0.5", ""), None);
         assert_eq!(trigger("bpm:"), Some(Kind::Bpm));
+        assert_eq!(trigger("f:"), Some(Kind::Frequency));
+        assert_eq!(trigger("freq:"), Some(Kind::Frequency));
+        assert_eq!(trigger("t:"), Some(Kind::Tag));
+        assert_eq!(trigger("tag:"), Some(Kind::Tag));
+        let mut filters = Filters::default();
+        assert!(apply_token(&mut filters, "freq:0-200"));
+        assert_eq!(
+            filters.frequency,
+            FrequencyFilter::new(0, 200, FrequencyMode::Contains)
+        );
+        assert!(apply_token(&mut filters, "t:Drums/Kick"));
+        assert_eq!(filters.count(), 2);
     }
 
     #[test]

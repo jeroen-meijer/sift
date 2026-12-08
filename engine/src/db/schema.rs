@@ -1,6 +1,13 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
+    sample_spectra (sample_id) {
+        sample_id -> Integer,
+        energy -> Binary,
+    }
+}
+
+diesel::table! {
     favorite_folders (path) {
         path -> Text,
         created_at -> Text,
@@ -111,6 +118,7 @@ diesel::table! {
 }
 
 diesel::joinable!(sample_tags -> samples (sample_id));
+diesel::joinable!(sample_spectra -> samples (sample_id));
 diesel::joinable!(sample_tags -> tags (tag_id));
 diesel::joinable!(samples -> roots (root_id));
 diesel::joinable!(tag_rejects -> samples (sample_id));
@@ -121,6 +129,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     meta,
     redo_stack,
     roots,
+    sample_spectra,
     sample_tags,
     samples,
     settings,

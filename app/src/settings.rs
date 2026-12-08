@@ -12,6 +12,7 @@ use crate::chrome::{self, ButtonStyle, ChromeButton, Icon, PopupMotion as _, The
 use crate::detail::Transport;
 use crate::table::RowDensity;
 use crate::updates::UpdateCheck;
+use crate::waveform::WaveformStyle;
 use crate::worker::Worker;
 use crate::workspace::{HoverKey, Workspace};
 
@@ -221,7 +222,7 @@ impl Settings {
                     ui.add_space(13.);
                     match self.category {
                         Category::Appearance => {
-                            appearance(ui, &mut workspace.theme, &mut workspace.row_density);
+                            appearance(ui, workspace);
                         }
                         Category::Playback => {
                             return self.playback(ui, &mut workspace.transport, player);
@@ -429,6 +430,16 @@ impl Settings {
                 );
             },
         );
+        setting(ui, "Waveforms", "", |ui| {
+            transport.waveform_style = chrome::segmented(
+                ui,
+                transport.waveform_style,
+                &[
+                    (WaveformStyle::Smooth, "Smooth"),
+                    (WaveformStyle::Raw, "Raw"),
+                ],
+            );
+        });
         setting(
             ui,
             "Waveform color",
@@ -509,10 +520,23 @@ pub fn save_worker(ctx: &egui::Context) -> Worker<LibraryPreferences, ()> {
     })
 }
 
-fn appearance(ui: &mut Ui, theme: &mut Theme, density: &mut RowDensity) {
+fn appearance(ui: &mut Ui, workspace: &mut Workspace) {
     setting(ui, "Sample row height", "", |ui| {
-        *density = chrome::segmented(ui, *density, &RowDensity::OPTIONS);
+        workspace.row_density = chrome::segmented(ui, workspace.row_density, &RowDensity::OPTIONS);
     });
+    setting(
+        ui,
+        "Compact view subtitles",
+        "Show folder, BPM, and key below sample names.",
+        |ui| {
+            toggle(
+                ui,
+                "Compact view subtitles",
+                &mut workspace.compact_subtitles,
+            );
+        },
+    );
+    let theme = &mut workspace.theme;
     ui.add_space(6.);
     chrome::heading_label(ui, "Theme", 14.);
     ui.add_space(8.);
