@@ -73,6 +73,7 @@ pub struct Workspace {
     pub inspector_open: bool,
     pub round_bpm: bool,
     pub hover_preview: Option<HoverKey>,
+    pub dismissed_update: Option<semver::Version>,
     pub transport: Transport,
     full_size: [f32; 2],
     compact_size: [f32; 2],
@@ -268,6 +269,7 @@ impl Default for Workspace {
             inspector_open: false,
             round_bpm: true,
             hover_preview: None,
+            dismissed_update: None,
             transport: Transport::default(),
             full_size: [full.x, full.y],
             compact_size: [compact.x, compact.y],
@@ -341,6 +343,7 @@ mod tests {
             waveform_height: 210.,
             sidebar_width: 336.,
             row_density: RowDensity::Tiny,
+            dismissed_update: Some(semver::Version::new(1, 0, 2)),
             ..Default::default()
         };
         state.filters.bpm = (Some(172.), Some(176.));
@@ -354,6 +357,7 @@ mod tests {
         assert_eq!(restored.waveform_height, 210.);
         assert_eq!(restored.sidebar_width, 336.);
         assert_eq!(restored.row_density, RowDensity::Tiny);
+        assert_eq!(restored.dismissed_update, state.dismissed_update);
         assert_eq!(restored.compact_size, [490., 680.]);
     }
 
@@ -363,5 +367,6 @@ mod tests {
         assert_eq!(restored.row_density, RowDensity::Standard);
         assert_eq!(restored.sidebar_width, SIDEBAR_DEFAULT_WIDTH);
         assert_eq!(restored.search, "kick");
+        assert!(restored.dismissed_update.is_none());
     }
 }

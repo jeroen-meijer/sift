@@ -419,14 +419,6 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, value: T, options: &[(T, &str
         {
             selection = *option;
         }
-        if selected {
-            ui.painter().rect_stroke(
-                rect,
-                5.,
-                Stroke::new(1., colors.accent),
-                egui::StrokeKind::Inside,
-            );
-        }
     }
     selection
 }
@@ -546,7 +538,10 @@ pub fn disclosure(ui: &mut Ui, label: &str, body: impl FnOnce(&mut Ui)) {
     {
         state.toggle(ui);
     }
-    state.show_body_unindented(ui, body);
+    state.show_body_unindented(ui, |ui| {
+        ui.add_space(6.);
+        body(ui);
+    });
 }
 
 pub fn dialog_actions(ui: &mut Ui, primary: ChromeButton<'_>, secondary: &str) -> (bool, bool) {

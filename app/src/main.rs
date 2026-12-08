@@ -1507,7 +1507,8 @@ impl eframe::App for Browser {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.updates.poll(ctx);
+        self.updates
+            .poll(ctx, self.workspace.dismissed_update.as_ref());
         if let Some(result) = self.drag_job.poll() {
             match result {
                 Ok(path) => self.drag_clip = Some(path),
@@ -1771,8 +1772,18 @@ impl eframe::App for Browser {
         {
             self.settings = Some(Settings::open(ui.ctx(), &self.player));
         }
+        let control_to_left = |right: egui::Pos2| {
+            let size = inspector_button.size();
+            Rect::from_center_size(right - vec2(size.x / 2. + 4., 0.), size)
+        };
+        let update = control_to_left(switch.left_center());
+        let controls_left = if self.updates.show_toolbar_button(ui, update) {
+            update.left_center()
+        } else {
+            switch.left_center()
+        };
         let drag_right = if mode == View::Compact || self.library.roots.is_empty() {
-            let menu = Rect::from_center_size(switch.left_center() - vec2(17., 0.), vec2(26., 26.));
+            let menu = control_to_left(controls_left);
             let response =
                 ChromeButton::icon("Library actions", Icon::More).show(ui, menu, "library actions");
             let mut add = false;
@@ -1817,7 +1828,7 @@ impl eframe::App for Browser {
             }
             menu.left()
         } else {
-            switch.left()
+            controls_left.x
         };
         let title_drag =
             Rect::from_min_max(title.min + vec2(78., 0.), pos2(drag_right, title.bottom()));
@@ -2118,8 +2129,17 @@ impl Browser {
             && self.remove_folder.is_none()
             && self.remove_sample.is_none()
             && self.custom_analysis.is_none()
+            && let Some(version) = self.updates.show_prompt(ui.ctx())
+            && self
+                .workspace
+                .dismissed_update
+                .as_ref()
+                .is_none_or(|dismissed| version.cmp_precedence(dismissed).is_gt())
         {
-            self.updates.show_prompt(ui.ctx());
+            self.workspace.dismissed_update = Some(version);
+            if let Err(error) = self.workspace.save() {
+                eprintln!("Could not save Sift's update choice: {error}");
+            }
         }
     }
 }

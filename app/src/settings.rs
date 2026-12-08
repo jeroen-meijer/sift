@@ -513,6 +513,9 @@ fn appearance(ui: &mut Ui, theme: &mut Theme, density: &mut RowDensity) {
     setting(ui, "Sample row height", "", |ui| {
         *density = chrome::segmented(ui, *density, &RowDensity::OPTIONS);
     });
+    ui.add_space(6.);
+    chrome::heading_label(ui, "Theme", 14.);
+    ui.add_space(8.);
     ui.spacing_mut().item_spacing = vec2(10., 10.);
     ui.horizontal_wrapped(|ui| {
         let width = if ui.available_width() < 370. {

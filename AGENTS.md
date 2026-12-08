@@ -38,7 +38,7 @@ Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `ju
 - Use Diesel for database operations. Put migrations in `engine/migrations/`.
 - Use the engine's `ids` helpers at integer boundaries.
 - Define theme colors in `app/src/palettes.rs`. Use palette roles in UI code.
-- Use the shared `ChromeButton` in `app/src/chrome.rs` for buttons. Add any new button style to the shared component so other screens can reuse it.
+- Reuse existing components and layout patterns for buttons, settings rows, toolbars, and dialogs. Match the spacing and alignment used by neighboring controls. Put new reusable controls or styles in the shared component that owns them, such as `ChromeButton` in `app/src/chrome.rs`.
 - Use the shared library, analysis, waveform, and playback services in `engine/`. In the UI, call user-added collections libraries or folders. Use short labels and plain wording.
 - Use a disposable library for desktop verification. On macOS, the installed app uses `~/Library/Application Support/dev.jfk.Sift/library.sqlite3`.
 

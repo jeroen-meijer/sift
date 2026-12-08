@@ -2,7 +2,7 @@ mod install;
 
 use std::time::Duration;
 
-use eframe::egui::{self, RichText, Ui, vec2};
+use eframe::egui::{self, Rect, RichText, Ui, vec2};
 use reqwest::blocking::Client;
 use semver::Version;
 use serde::Deserialize;
@@ -18,7 +18,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const CHECK_ERROR: &str = "Could not check for updates. Try again later.";
 
 struct Release {
-    tag: String,
+    version: Version,
     url: String,
     notes: Option<String>,
     package: Option<install::Package>,
@@ -34,12 +34,21 @@ enum UpdateStatus {
 }
 
 impl UpdateStatus {
-    fn completed(&self, result: Result<Option<Release>, String>) -> Self {
+    fn completed(
+        &self,
+        result: Result<Option<Release>, String>,
+        dismissed: Option<&Version>,
+    ) -> Self {
         match result {
-            Ok(Some(release)) => Self::Available {
-                release,
-                show_prompt: matches!(self, Self::Startup),
-            },
+            Ok(Some(release)) => {
+                let show_prompt = matches!(self, Self::Startup)
+                    && dismissed
+                        .is_none_or(|version| release.version.cmp_precedence(version).is_gt());
+                Self::Available {
+                    release,
+                    show_prompt,
+                }
+            }
             _ if matches!(self, Self::Startup) => Self::Idle,
             Ok(None) => Self::UpToDate,
             Err(error) => Self::Failed(error),
@@ -70,12 +79,12 @@ impl UpdateCheck {
         }
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context) {
+    pub fn poll(&mut self, ctx: &egui::Context, dismissed: Option<&Version>) {
         if self.installer.is_pending() && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         if let Some(result) = self.job.poll() {
-            self.status = self.status.completed(result);
+            self.status = self.status.completed(result, dismissed);
         }
         if let Some(result) = self.installer.poll() {
             match result.and_then(install::Prepared::restart) {
@@ -95,13 +104,35 @@ impl UpdateCheck {
         )
     }
 
+    pub fn show_toolbar_button(&mut self, ui: &mut Ui, rect: Rect) -> bool {
+        let UpdateStatus::Available {
+            release,
+            show_prompt,
+        } = &mut self.status
+        else {
+            return false;
+        };
+        let label = format!("Update available ({})", release.version);
+        if (ChromeButton {
+            glyph_ink: Some(chrome::palette(ui.ctx()).accent_button),
+            ..ChromeButton::icon(&label, Icon::Download)
+        })
+        .show(ui, rect, "software update")
+        .on_hover_text(&label)
+        .clicked()
+        {
+            *show_prompt = true;
+        }
+        true
+    }
+
     pub fn status_text(&self) -> String {
         match &self.status {
             UpdateStatus::Startup | UpdateStatus::Manual => "Checking for updates…".into(),
             UpdateStatus::UpToDate => "Sift is up to date.".into(),
             UpdateStatus::Failed(error) => error.clone(),
             UpdateStatus::Available { release, .. } => {
-                format!("Sift {} is available.", release.tag)
+                format!("Sift {} is available.", release.version)
             }
             UpdateStatus::Idle => String::new(),
         }
@@ -138,7 +169,7 @@ impl UpdateCheck {
             ui.add_space(8.);
             notes_panel(
                 ui,
-                &format!("What’s new in Sift {}", release.tag),
+                &format!("What’s new in Sift {}", release.version),
                 notes,
                 None,
             );
@@ -184,7 +215,7 @@ impl UpdateCheck {
         }
     }
 
-    pub fn show_prompt(&mut self, ctx: &egui::Context) {
+    pub fn show_prompt(&mut self, ctx: &egui::Context) -> Option<Version> {
         if let UpdateStatus::Available {
             release,
             show_prompt,
@@ -198,10 +229,14 @@ impl UpdateCheck {
                 self.install_error.as_deref(),
             ) {
                 DialogAction::KeepOpen => {}
-                DialogAction::Close => *show_prompt = false,
+                DialogAction::Close => {
+                    *show_prompt = false;
+                    return Some(release.version.clone());
+                }
                 DialogAction::Primary => self.run_update(ctx),
             }
         }
+        None
     }
 }
 
@@ -241,10 +276,10 @@ fn update_dialog(
     let description = if can_install {
         format!(
             "Sift {} is ready. Sift will restart after installing.",
-            release.tag
+            release.version
         )
     } else {
-        format!("Sift {} is ready to download.", release.tag)
+        format!("Sift {} is ready to download.", release.version)
     };
     let response = chrome::dialog(ctx, "update available").show(ctx, |ui| {
         egui::Frame::NONE
@@ -414,7 +449,7 @@ fn fetch_update(
     }
     let release: GitHubRelease = response.error_for_status()?.json()?;
     let version = Version::parse(release.tag_name.trim_start_matches('v'))?;
-    if version <= Version::parse(current)? {
+    if !version.cmp_precedence(&Version::parse(current)?).is_gt() {
         return Ok(None);
     }
     let notes = release
@@ -426,7 +461,7 @@ fn fetch_update(
         .and_then(|response| response.text().ok())
         .filter(|text| !text.trim().is_empty());
     Ok(Some(Release {
-        tag: version.to_string(),
+        version,
         url: release.html_url,
         notes,
         package: install::Package::from_assets(&release.assets, &release.tag_name),
@@ -441,24 +476,27 @@ mod tests {
 
     use serde_json::json;
 
-    #[test]
-    fn startup_only_surfaces_available_updates() {
-        assert!(matches!(
-            UpdateStatus::Startup.completed(Ok(None)),
-            UpdateStatus::Idle
-        ));
-        assert!(matches!(
-            UpdateStatus::Startup.completed(Err(CHECK_ERROR.into())),
-            UpdateStatus::Idle
-        ));
-        let release = Release {
-            tag: "1.1.0".into(),
+    fn release(version: Version) -> Release {
+        Release {
+            version,
             url: "https://example.test/releases/tag/1.1.0".into(),
             notes: None,
             package: None,
-        };
+        }
+    }
+
+    #[test]
+    fn startup_only_surfaces_available_updates() {
         assert!(matches!(
-            UpdateStatus::Startup.completed(Ok(Some(release))),
+            UpdateStatus::Startup.completed(Ok(None), None),
+            UpdateStatus::Idle
+        ));
+        assert!(matches!(
+            UpdateStatus::Startup.completed(Err(CHECK_ERROR.into()), None),
+            UpdateStatus::Idle
+        ));
+        assert!(matches!(
+            UpdateStatus::Startup.completed(Ok(Some(release(Version::new(1, 1, 0)))), None),
             UpdateStatus::Available {
                 show_prompt: true,
                 ..
@@ -467,26 +505,39 @@ mod tests {
     }
 
     #[test]
+    fn startup_only_prompts_again_for_a_newer_release_than_the_one_dismissed() {
+        let dismissed = Version::new(1, 10, 0);
+        for (latest, expected) in [
+            ("1.9.9", false),
+            ("1.10.0", false),
+            ("1.10.0+build", false),
+            ("1.10.1", true),
+        ] {
+            let latest = Version::parse(latest).unwrap();
+            let result =
+                UpdateStatus::Startup.completed(Ok(Some(release(latest))), Some(&dismissed));
+            let UpdateStatus::Available { show_prompt, .. } = result else {
+                panic!("the title bar must still offer dismissed updates");
+            };
+            assert_eq!(show_prompt, expected);
+        }
+    }
+
+    #[test]
     fn manual_check_reports_results_in_about() {
-        let release = Release {
-            tag: "1.1.0".into(),
-            url: "https://example.test/releases/tag/1.1.0".into(),
-            notes: None,
-            package: None,
-        };
         assert!(matches!(
-            UpdateStatus::Manual.completed(Ok(Some(release))),
+            UpdateStatus::Manual.completed(Ok(Some(release(Version::new(1, 1, 0)))), None),
             UpdateStatus::Available {
                 show_prompt: false,
                 ..
             }
         ));
         assert!(matches!(
-            UpdateStatus::Manual.completed(Ok(None)),
+            UpdateStatus::Manual.completed(Ok(None), None),
             UpdateStatus::UpToDate
         ));
         assert!(matches!(
-            UpdateStatus::Manual.completed(Err(CHECK_ERROR.into())),
+            UpdateStatus::Manual.completed(Err(CHECK_ERROR.into()), None),
             UpdateStatus::Failed(error) if error == CHECK_ERROR
         ));
     }
@@ -548,7 +599,7 @@ mod tests {
             json!([{ "name": NOTES_ASSET, "browser_download_url": asset }]),
         )
         .unwrap();
-        assert_eq!(release.tag, "1.1.0");
+        assert_eq!(release.version, Version::new(1, 1, 0));
         assert_eq!(release.url, "https://example.test/releases/tag/v1.1.0");
         assert_eq!(release.notes.as_deref(), Some(notes));
     }
