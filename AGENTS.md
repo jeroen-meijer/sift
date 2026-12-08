@@ -31,7 +31,7 @@ just check
 just build-macos
 ```
 
-Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `just setup`. CI runs Rust checks on Linux, macOS, and Windows. Run preflight before pushing code. For release builds, see [packaging and release](docs/reference/tech-stack.md#packaging-and-release).
+Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `just setup`. See [testing](docs/reference/testing.md) for the CI platform rules. Run preflight before pushing code. For release builds, see [packaging and release](docs/reference/tech-stack.md#packaging-and-release).
 
 ## Conventions
 
@@ -43,8 +43,6 @@ Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `ju
 
 ## Changelog and release
 
-Update `## Upcoming` in [CHANGELOG.md](CHANGELOG.md) for each PR. Write bullets as things people can do or notices they can see. Fold revisions into the same bullet while the change is unreleased. Follow [commit and PR conventions](docs/reference/commits-and-pull-requests.md).
-
-Run `just prepare-release X.Y.Z` from clean `main` to prepare a public release, or pass `--pr` to open a version bump PR. A local release build uses the current Cargo version and can be installed without publishing or tagging anything.
+Follow the [PR and release workflow](docs/reference/commits-and-pull-requests.md#workflow). Keep individual PR changes in `CHANGELOG.md` and draft the notes users will read in `RELEASE_NOTES.md`. A developer reviews and approves the user-facing notes before an agent runs `just prepare-release` or publishes a release. A local release build uses the current Cargo version and can be installed without publishing or tagging anything.
 
 Commit and push only when requested. Use no AI-tool credit in commits, PRs, or docs.

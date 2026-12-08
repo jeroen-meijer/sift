@@ -1,6 +1,6 @@
 # Commits and pull requests
 
-How to title commits and pull requests in this repo. Agents and humans follow this file. Product release notes live in [CHANGELOG.md](../../CHANGELOG.md) → `## Upcoming` (see [AGENTS.md](../../AGENTS.md#changelog-and-release)).
+How to title commits and pull requests in this repo. Use [CHANGELOG.md](../../CHANGELOG.md) to track individual changes before release. Write the list users see in [RELEASE_NOTES.md](../../RELEASE_NOTES.md) when preparing the release.
 
 ## Workflow
 
@@ -8,7 +8,13 @@ Default branch is `main`. Land work by pushing to `main` or opening a pull reque
 
 This repo has no `develop` trunk and no required `feature/` / `release/` / `hotfix/` branch naming.
 
-Releases usually run on `main` via `just prepare-release X.Y.Z`. With `--pr`, that script opens a short-lived `chore/release-X.Y.Z` branch and a PR into `main` so CI can gate the bump.
+Before a release, add an `## X.Y.Z` heading to [RELEASE_NOTES.md](../../RELEASE_NOTES.md). Follow it with one or two sentences about the changes users are most likely to care about. Then use `## Features`, `## Changes`, and `## Fixes`, in that order. Leave out sections with no relevant entries. Write each bullet as a short sentence about what users can do, what works differently, or what problem was fixed. Combine related PRs and include any upgrade steps users need. Keep tooling and CI details in the changelog.
+
+Agents can draft the notes in `RELEASE_NOTES.md`. Read the existing notes for style and follow the current developer’s writing rules when available. Check claims against what will ship and use `/humanize` or its checks to keep the draft clear and accurate. Give the developer the draft to edit.
+
+After the developer edits the notes, fix grammar, spelling, and missing words if needed. Compare the draft with what will ship. Point out inaccurate or misleading claims, any missing features, changes, or fixes that users would notice, and any wording suggestions separately. The developer has the final say on wording and what to include. Wait for their approval before preparing or publishing the release.
+
+After review, run `just prepare-release X.Y.Z` from `main`. The script can commit your edits to `RELEASE_NOTES.md` along with the version bump and the changelog rollover. With `--pr`, the script opens a `chore/release-X.Y.Z` branch and a PR into `main`. See [packaging and release](tech-stack.md#packaging-and-release) for what the release publishes.
 
 ## Title shape (commits and PRs)
 
@@ -102,7 +108,7 @@ Rules:
 ## Before you open
 
 1. Run `just check` before pushing code, docs, or CI changes.
-2. Update `CHANGELOG.md` → `## Upcoming` for user-visible work. CI checks that Upcoming changed vs the PR base (`tool/check_changelog_pr.sh`). You may rewrite, merge, or drop unshipped Upcoming bullets. Do not leave Upcoming identical to the base.
+2. Update `CHANGELOG.md` → `## Upcoming` for each PR. Write one or two lines about what changed. Include tooling and CI work when applicable. When a PR revises an unreleased change, update its existing entry. CI checks that Upcoming changed compared with the PR base (`tool/check_changelog_pr.sh`).
 3. Prefer one clear change per PR when practical.
 
 ## Voice

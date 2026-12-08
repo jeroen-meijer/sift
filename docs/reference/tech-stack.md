@@ -16,7 +16,9 @@ The app and engine share the workspace version in [Cargo.toml](../../Cargo.toml)
 
 - macOS. Run `just build-macos` for `Sift.app`. Pass `aarch64-apple-darwin` or `x86_64-apple-darwin` to choose the target. Run `just package-macos` to also create the disk image. Run `just install-macos` to replace `/Applications/Sift.app`. Local builds use an ad hoc signature. The release workflow can sign and notarize with the configured Apple credentials.
 - Windows. Run `just package-windows` with the Rust MSVC toolchain and Inno Setup 6 installed. The installer lands in `release-assets/`.
-- GitHub. `just prepare-release X.Y.Z` moves Upcoming into the new changelog section and updates the Cargo version. The Publish Release workflow packages both Mac architectures and Windows, then publishes those installers with the release notes.
-- In the app. Settings → About checks GitHub for a newer version and opens its download page. The installer is run manually.
+- GitHub. The Publish Release workflow packages both Mac architectures and Windows. The release page shows the edited notes first and the PR-level changes under a collapsed **Full changelog**. It also includes `release-notes.md`, a download containing the edited notes for that version. See [release preparation](commits-and-pull-requests.md#workflow).
+- In the app. Settings → About shows the installed version’s notes offline. Check for updates links to the newer version’s release page and reads its `release-notes.md` asset when available. Run the downloaded installer to update.
+
+Sift 1.0.1 is the one-time upgrade from 0.5.x. Its release includes `latest.json` and packages signed with the original updater key. On Windows, the old updater uses a separate NSIS installer. The regular Windows download remains an Inno Setup installer. Remove the bridge packaging and its Windows test workflow in 1.0.2. Once a later release becomes the latest, anyone still on 0.5.x can download a current installer manually.
 
 Bundled icons are in [assets/brand/](../../assets/brand/README.md). macOS uses the icon catalog and ICNS. Windows embeds the ICO in the application and installer.

@@ -4,11 +4,13 @@
 | --- | --- | --- |
 | Engine and UI unit tests | `cargo nextest run --locked --workspace` | Indexing, migrations, audio, metadata, native layout, input and rendering logic |
 | Engine microbenchmarks | `cargo bench -p sift-engine --bench audio_hotpath` | Decode, peak building, analysis, and clip export |
-| Release tool tests | `bun test tool` | Changelog extraction |
+| Release tool tests | `bun test tool` | Versioned notes and GitHub release formatting |
 | Docs | `just check-docs` | Markdown links, filenames and lint |
 | Local preflight | `just check` | Format, Clippy, nextest, release tool tests and docs |
 
 Put engine tests next to their modules. UI tests can run an egui frame with pointer and keyboard events without opening a native window. Use both release and debug profiles when diagnosing responsiveness. Set `SIFT_PROFILE=1` to log startup, library, analysis and playback timings. Set `SIFT_PROFILE_LOG` to choose the log path.
+
+Regular CI runs the Rust suite on Ubuntu. It adds macOS or Windows when the diff touches platform code, playback, file drag, installers, or shared build settings. Keep the path list in [the CI platform selector](../../tool/ci_platforms.sh) up to date when adding platform-specific code. For a release, the publish workflow tests on Ubuntu, Apple Silicon macOS, and Windows and builds every installer before publishing. The macOS and Windows tests use the same release profile as their installer builds. The Windows bridge test restores the release-build cache when available.
 
 ## Desktop smoke test
 

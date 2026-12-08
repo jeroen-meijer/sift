@@ -27,6 +27,13 @@
     "target/**",
     "docs/design/_ds/**"
   ],
+  "overrides": [
+    {
+      "filter": ["RELEASE_NOTES.md"],
+      "combine": "merge",
+      "config": { "MD024": false }
+    }
+  ],
   "config": {
     "default": true,
     "MD013": false,

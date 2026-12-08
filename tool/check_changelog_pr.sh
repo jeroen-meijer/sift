@@ -69,13 +69,13 @@ HEAD_LINES="$(extract_upcoming_from_file || true)"
 
 if [ -z "$HEAD_LINES" ] && [ -n "$BASE_LINES" ]; then
   echo "error: $CHANGELOG ## Upcoming has no entries on this branch." >&2
-  echo "Keep user-facing bullets for unshipped work, or ship a release first." >&2
+  echo "Keep entries for unshipped work, or ship a release first." >&2
   exit 1
 fi
 
 if [ "$HEAD_LINES" = "$BASE_LINES" ]; then
   echo "error: $CHANGELOG ## Upcoming was not updated in this PR." >&2
-  echo "Edit Upcoming for the user-visible change (add, merge, or rewrite bullets)." >&2
+  echo "Add or revise an Upcoming entry for this change." >&2
   exit 1
 fi
 

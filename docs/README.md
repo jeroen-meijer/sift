@@ -15,7 +15,7 @@ How Sift docs are laid out, named, and maintained. Agents and humans follow this
 
 App icon and logo sources: [`assets/brand/`](../assets/brand/README.md). Platform icons are bundled from the same directory.
 
-Root of the repo keeps user-facing and contributor markdown only: `README.md`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`, `CONTRIBUTING.md`, and `SECURITY.md`. Do not add other root markdown.
+Root of the repo keeps user-facing and contributor files only. Keep `README.md`, `AGENTS.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, `LICENSE`, `CONTRIBUTING.md`, and `SECURITY.md` there.
 
 ## Naming
 

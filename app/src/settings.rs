@@ -796,11 +796,10 @@ fn about(
     } else if let Some(check) = result {
         match check {
             Ok(Some(release)) => {
-                ui.hyperlink_to(
-                    format!("Download Sift {}", release.tag().trim_start_matches('v')),
-                    format!("{}/latest", updates::RELEASES),
-                );
-                ui.label(release.notes());
+                ui.hyperlink_to(format!("Download Sift {}", release.tag), &release.url);
+                if let Some(notes) = &release.notes {
+                    show_release_notes(ui, notes);
+                }
             }
             Ok(None) => {
                 ui.label("Sift is up to date.");
@@ -810,17 +809,23 @@ fn about(
             }
         }
     }
-    ui.add_space(14.);
-    chrome::heading_label(ui, "Release notes", 14.);
-    ui.add_space(7.);
-    let changelog = include_str!("../../CHANGELOG.md");
-    if let Some(notes) = changelog
-        .split("\n## ")
-        .skip(1)
-        .find(|section| section.starts_with(APPLICATION_VERSION))
-    {
-        for line in notes.lines().skip(1).filter(|line| !line.is_empty()) {
-            ui.label(line.trim_start_matches("- "));
+    if let Some(notes) = updates::installed_notes() {
+        ui.add_space(14.);
+        chrome::heading_label(ui, "Release notes", 14.);
+        ui.add_space(7.);
+        show_release_notes(ui, notes);
+    }
+}
+
+fn show_release_notes(ui: &mut Ui, notes: &str) {
+    for line in notes.lines().filter(|line| !line.trim().is_empty()) {
+        if let Some(heading) = line.strip_prefix("## ") {
+            ui.add_space(6.);
+            chrome::heading_label(ui, heading, 13.);
+        } else if let Some(bullet) = line.strip_prefix("- ") {
+            ui.label(format!("• {bullet}"));
+        } else {
+            ui.label(line);
         }
     }
 }

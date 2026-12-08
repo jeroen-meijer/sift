@@ -17,12 +17,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    name: Select test platforms
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'chore: prepare release ')
+    outputs:
+      platforms: ${{ steps.select.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            platforms=$(git diff --name-only --no-renames "$BASE_SHA" HEAD | sh tool/ci_platforms.sh)
+          else
+            platforms='["ubuntu-latest","macos-latest","windows-latest"]'
+          fi
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
   rust:
     name: Rust (${{ matrix.os }})
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.platforms) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

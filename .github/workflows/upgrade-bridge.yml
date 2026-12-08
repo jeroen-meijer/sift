@@ -1,0 +1,51 @@
+name: Windows upgrade bridge
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/upgrade-bridge.yml
+      - .github/workflows/publish.yml
+      - .github/actions/setup-rust/**
+      - .github/actions/setup-bun-deps/**
+      - justfile
+      - tool/legacyUpdate.ts
+      - Cargo.lock
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-bridge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: Windows
+      - uses: ./.github/actions/setup-bun-deps
+      - uses: taiki-e/install-action@just
+      - run: just package-legacy-windows
+
+      - name: Replace the legacy Windows executable in place
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $legacy = Join-Path $env:RUNNER_TEMP 'Sift_0.5.3_x64-setup.exe'
+          Invoke-WebRequest 'https://github.com/jeroen-meijer/sift/releases/download/0.5.3/Sift_0.5.3_x64-setup.exe' -OutFile $legacy
+          $install = Start-Process $legacy -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installing 0.5.3 failed ($($install.ExitCode))" }
+
+          $app = Join-Path $env:LOCALAPPDATA 'Sift\sift.exe'
+          $oldHash = (Get-FileHash $app).Hash
+          $nativeHash = (Get-FileHash 'target/release/sift.exe').Hash
+          if ($oldHash -eq $nativeHash) { throw 'Expected to start with the legacy executable' }
+
+          $bridge = (Resolve-Path 'release-assets/Sift_legacy_Windows_x64-setup.exe').Path
+          $update = Start-Process $bridge -ArgumentList '/P', '/UPDATE' -Wait -PassThru
+          if ($update.ExitCode -ne 0) { throw "Installing the bridge failed ($($update.ExitCode))" }
+          if ((Get-FileHash $app).Hash -ne $nativeHash) { throw 'The bridge did not replace the legacy executable in place' }

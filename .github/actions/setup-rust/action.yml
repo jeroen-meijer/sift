@@ -35,8 +35,7 @@ runs:
       uses: swatinem/rust-cache@v2
       with:
         workspaces: .
-        # Separate caches per OS/job so macOS publish does not thrash Ubuntu CI.
+        # Share keys between jobs that build the same profile and target.
         shared-key: sift-${{ inputs.cache-key }}
         cache-workspace-crates: true
         cache-all-crates: true
-        cache-on-failure: true

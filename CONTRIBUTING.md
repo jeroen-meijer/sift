@@ -22,7 +22,7 @@ Bug fixes, changes that fit the product, and docs that help users or contributor
 - Title, body, types, scopes, and how we land on `main`: [docs/reference/commits-and-pull-requests.md](docs/reference/commits-and-pull-requests.md) (and the GitHub PR template).
 - Say what you changed and how you checked it (manual steps, `just check`, or targeted tests).
 - Match the style already in the repo. When you extend something, leave it looking like one design, not a bolt-on.
-- Update `CHANGELOG.md` → `## Upcoming` for user-visible work.
+- Update `CHANGELOG.md` → `## Upcoming` for each PR. See the [PR and release workflow](docs/reference/commits-and-pull-requests.md).
 
 I may decline style-only PRs, speculative refactors, or work outside product scope.
 

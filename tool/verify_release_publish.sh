@@ -31,14 +31,6 @@ pkg_version() {
   just version
 }
 
-changelog_has_version() {
-  ver="$1"
-  awk -v v="$ver" '
-    $0 == "## " v { found = 1; exit }
-    END { exit !found }
-  ' CHANGELOG.md
-}
-
 remote_tag_sha() {
   ver="$1"
   git ls-remote --tags origin "refs/tags/${ver}" 2>/dev/null | awk '{print $1}' | head -1
@@ -138,10 +130,8 @@ if [ "$PKG" != "$VERSION" ]; then
   exit 1
 fi
 
-if ! changelog_has_version "$VERSION"; then
-  echo "error: CHANGELOG.md has no ## $VERSION section" >&2
-  exit 1
-fi
+bun tool/releaseNotes.ts "$VERSION"
+bun tool/releaseNotes.ts "$VERSION" CHANGELOG.md
 
 EXISTING_TAG_SHA="$(remote_tag_sha "$VERSION" || true)"
 if [ -n "$EXISTING_TAG_SHA" ]; then
