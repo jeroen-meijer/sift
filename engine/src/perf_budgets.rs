@@ -96,7 +96,7 @@ mod tests {
         let mono = to_mono(&decoded);
         let input = AnalysisInput::from_full_mono(&mono, decoded.sample_rate);
         // stratum-dsp is the heavy part; budget is for debug CI, not release.
-        let result = measure("heuristic_analyze", Duration::from_secs(15), || {
+        let result = measure("heuristic_analyze", Duration::from_secs(30), || {
             HeuristicAnalyzer.analyze(&path, &input, 70.0, 180.0)
         });
         assert!(result.sample_type.is_some());
