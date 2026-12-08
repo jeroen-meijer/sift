@@ -1,5 +1,7 @@
 ## Upcoming
 
+## 1.0.0
+
 - feat(app): run Sift with a native interface for faster browsing and window resizing
 - feat(appearance): add Cobalt and Cobalt OLED, and choose Standard, Compact, or Tiny sample rows
 - feat(search): update results as you change filters and reveal a sample folder in the sidebar
