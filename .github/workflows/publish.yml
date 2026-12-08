@@ -41,7 +41,6 @@ jobs:
       tag: ${{ steps.verify.outputs.tag }}
       version: ${{ steps.verify.outputs.version }}
       sha: ${{ steps.verify.outputs.sha }}
-      legacy_bridge: ${{ steps.verify.outputs.version == '1.0.1' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -142,21 +141,6 @@ jobs:
         if: runner.os == 'Windows'
         run: just package-windows
 
-      - name: Set up Bun for the legacy Windows installer
-        if: runner.os == 'Windows' && needs.verify-release.outputs.legacy_bridge == 'true'
-        uses: ./.github/actions/setup-bun-deps
-
-      - name: Build legacy-compatible Windows installer
-        if: runner.os == 'Windows' && needs.verify-release.outputs.legacy_bridge == 'true'
-        run: just package-legacy-windows
-
-      - name: Archive the app for the legacy macOS updater
-        if: runner.os == 'macOS' && needs.verify-release.outputs.legacy_bridge == 'true'
-        env:
-          RUST_TARGET: ${{ matrix.rust_target }}
-        shell: bash
-        run: just archive-legacy-macos "$RUST_TARGET"
-
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -216,18 +200,9 @@ jobs:
           name: desktop-Windows
           path: release-assets
 
-      - name: Sign legacy updater packages
-        if: needs.verify-release.outputs.legacy_bridge == 'true'
-        env:
-          RELEASE_VERSION: ${{ needs.verify-release.outputs.version }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: bun tool/legacyUpdate.ts sign "$RELEASE_VERSION" release-assets
-
       - name: Finish GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SIFT_LEGACY_BRIDGE: ${{ needs.verify-release.outputs.legacy_bridge }}
         run: |
           bun tool/finish_github_release.ts \
             "${{ needs.verify-release.outputs.version }}" \

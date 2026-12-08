@@ -127,23 +127,6 @@ build-macos target="":
 package-macos target="":
     SIFT_BUILD_DMG=1 just build-macos "$1"
 
-# Archive the signed app for the 0.5.x updater after packaging its disk image.
-[macos]
-[positional-arguments]
-archive-legacy-macos target:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    case "$1" in
-      aarch64-apple-darwin) arch=aarch64 ;;
-      x86_64-apple-darwin) arch=x64 ;;
-      *) echo "Unsupported macOS target: $1" >&2; exit 1 ;;
-    esac
-    output="target/$1/release"
-    if [[ -n "${APPLE_API_KEY_PATH:-}" ]]; then
-      xcrun stapler staple "$output/Sift.app"
-    fi
-    COPYFILE_DISABLE=1 tar -czf "release-assets/Sift_${arch}.app.tar.gz" -C "$output" Sift.app
-
 # Build and replace Sift.app in /Applications.
 [macos]
 install-macos: build-macos
@@ -202,8 +185,3 @@ package-windows: build-windows
     }
     & $compiler "/DSiftVersion=$version" 'tool/sift.iss'
     exit $LASTEXITCODE
-
-# Bundle the native Windows binary for the 0.5.x updater.
-[windows]
-package-legacy-windows: build-windows
-    bun tool/legacyUpdate.ts package-windows

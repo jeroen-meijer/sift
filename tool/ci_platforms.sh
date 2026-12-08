@@ -19,7 +19,7 @@ while IFS= read -r path; do
     .github/actions/setup-apple-signing/* | app/src/updates/macos.rs | engine/src/macos_window.rs | assets/brand/*.icns | assets/brand/Assets.car)
       macos=true
       ;;
-    .github/workflows/upgrade-bridge.yml | app/build.rs | app/src/updates/windows.rs | assets/brand/*.ico | tool/*.iss | tool/legacyUpdate.ts)
+    app/build.rs | app/src/updates/windows.rs | assets/brand/*.ico | tool/*.iss)
       windows=true
       ;;
   esac
