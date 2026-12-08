@@ -1,5 +1,29 @@
 # Sift release notes
 
+## 1.1.0
+
+This release introduces the frequency filter. Pick a range of frequencies to only show samples that include that band or that only contain content in that band. Sift analyzes existing local samples in the background so they show up in frequency searches as they’re ready.
+
+This release also adds back the ability to click a row’s waveform to hear the sample from that point, and adds an option (enabled by default) to smooth out the waveforms for a cleaner look.
+
+## Features
+
+- Open Frequency content in Filters or type `f:`. Drag across the graph to choose a range. Use Has content to find sounds that contribute to that range, or Only in band to skip sounds with noticeable content outside it.
+- Go up one folder using the arrow beside the folder picker.
+- Hide the folder, BPM, and key beneath sample names in Compact view from Settings → Appearance.
+
+## Changes
+
+- Waveforms are smoother by default. Choose Raw under Settings → Playback to switch back.
+- The preview volume slider marks 0 dB and snaps to it as you drag. Double-click the slider to reset it to 0 dB.
+- Type `t:` to open the tag filter.
+- Missing values, like an unknown BPM or key, appear as muted dashes in the sample list.
+
+## Fixes
+
+- Hover over a waveform in the sample list to see where playback will start. Click to play from that exact point.
+- Resize Full and Compact views beyond their old width and height limits.
+
 ## 1.0.2
 
 Starting with this release, Sift checks for updates when it opens. You can read what’s new and install future updates from the app.
