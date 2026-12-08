@@ -1,4 +1,3 @@
-set positional-arguments
 set windows-shell := ["pwsh", "-NoProfile", "-Command"]
 
 default:
@@ -46,17 +45,20 @@ bench:
 version:
     @bun -e 'console.log((await Bun.file("Cargo.toml").text()).match(/^version = "([^"]+)"$/m)[1])'
 
+[positional-arguments]
 [private]
 set-version version:
     bun -e 'const version = process.argv[1]; if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected x.y.z"); const cargo = Bun.file("Cargo.toml"); await Bun.write(cargo, (await cargo.text()).replace(/^version = ".*"$/m, `version = "${version}"`));' "$1"
     cargo update --workspace
 
 # Prepare a public release. Pass --pr to prepare it in a PR.
+[positional-arguments]
 prepare-release version *args:
     ./tool/prepare_release.sh "$@"
 
 # Build a signed app bundle. Pass an Apple target to cross-compile.
 [macos]
+[positional-arguments]
 build-macos target="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -121,6 +123,7 @@ build-macos target="":
 
 # Build the app and macOS disk image.
 [macos]
+[positional-arguments]
 package-macos target="":
     SIFT_BUILD_DMG=1 just build-macos "$1"
 
