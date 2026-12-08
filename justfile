@@ -22,7 +22,7 @@ check: check-rust check-docs check-tools
 check-rust:
     cargo fmt --all -- --check
     cargo clippy --locked --workspace --all-targets -- -D warnings
-    cargo nextest run --locked --workspace
+    cargo nextest run --locked --workspace --no-fail-fast
 
 # Run release tool tests.
 check-tools:

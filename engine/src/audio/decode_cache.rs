@@ -191,14 +191,15 @@ mod tests {
 
     #[test]
     fn lru_evicts_oldest_by_bytes() {
-        let mut cache = DecodeCache::new(100); // 25 samples * 4 = 100 bytes fits two of 50-byte entries
-        let a = PathBuf::from("/a");
-        let b = PathBuf::from("/b");
-        let c = PathBuf::from("/c");
+        let mut cache = DecodeCache::new(100);
+        let temp = tempfile::tempdir().expect("cache test directory");
+        let a = temp.path().join("a.wav");
+        let b = temp.path().join("b.wav");
+        let c = temp.path().join("c.wav");
         cache.insert_decoded(a.clone(), tiny(12), None); // 48 bytes
         cache.insert_decoded(b.clone(), tiny(12), None); // 48 bytes, used 96
         // Touch a so b is oldest.
-        let _ = cache.get_fresh(&a);
+        assert!(cache.get_fresh(&a).is_some());
         cache.insert_decoded(c.clone(), tiny(12), None);
         assert_eq!(cache.entries.len(), 2);
         assert!(cache.entries.contains_key(&a));
