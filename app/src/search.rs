@@ -271,7 +271,7 @@ impl Filters {
             };
             chips.push((
                 Kind::Frequency,
-                format!("{mode} {}–{} Hz", band.low, band.high),
+                format!("{mode} {}", frequency_label(band.low, band.high)),
             ));
         }
         if let Some(key) = &self.key {
@@ -438,6 +438,18 @@ fn frequency_range(low: &str, high: &str, mode: FrequencyMode) -> Option<Frequen
         high.trim().parse().ok()?
     };
     FrequencyFilter::new(low, high, mode)
+}
+
+fn frequency_label(low: u16, high: u16) -> String {
+    let khz = |hz: u16| {
+        let value = format!("{:.3}", f64::from(hz) / 1000.);
+        value.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    match (low, high) {
+        (_, 0..=999) => format!("{low}–{high} Hz"),
+        (0 | 1000.., _) => format!("{}–{} kHz", khz(low), khz(high)),
+        _ => format!("{low} Hz–{} kHz", khz(high)),
+    }
 }
 
 fn apply_token(filters: &mut Filters, word: &str) -> bool {
@@ -772,9 +784,12 @@ impl Omnibox {
         }
         if !compact {
             for (kind, label) in &chips {
-                let width = ChromeButton::labeled(label, None)
-                    .label_width(ui.painter())
-                    .min(130.);
+                let label_width = ChromeButton::labeled(label, None).label_width(ui.painter());
+                let width = if *kind == Kind::Frequency {
+                    label_width
+                } else {
+                    label_width.min(130.)
+                };
                 let toggle = match kind {
                     Kind::Bpm if has_bpm => Some(("Half or double", half_double)),
                     Kind::Key if has_relative => Some(("Relative", relative)),
@@ -802,10 +817,12 @@ impl Omnibox {
                     },
                 );
                 let button = Rect::from_min_max(rect.min, rect.max - vec2(20. + toggle_width, 0.));
-                if ChromeButton::labeled(label, None)
-                    .show(ui, button, ("chip", kind.title()))
-                    .clicked()
-                {
+                let chip =
+                    ChromeButton::labeled(label, None).show(ui, button, ("chip", kind.title()));
+                if *kind == Kind::Frequency && button.width() < label_width {
+                    chip.clone().on_hover_text(label);
+                }
+                if chip.clicked() {
                     editor_request = Some((*kind, rect));
                 }
                 if let Some((label, checked)) = toggle {
@@ -1794,6 +1811,14 @@ fn toggle_tag(filters: &mut Filters, path: &str, excluded: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frequency_chip_keeps_both_endpoints_without_rounding() {
+        assert_eq!(frequency_label(2620, 20_000), "2.62–20 kHz");
+        assert_eq!(frequency_label(80, 999), "80–999 Hz");
+        assert_eq!(frequency_label(80, 1001), "80 Hz–1.001 kHz");
+        assert_eq!(frequency_label(0, 20_000), "0–20 kHz");
+    }
 
     #[test]
     fn frequency_plot_commits_the_dragged_range_on_release() {
