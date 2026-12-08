@@ -182,6 +182,7 @@ struct Browser {
     analysis: Analysis,
     custom_analysis: Option<CustomAnalysis>,
     changing_view: bool,
+    previous_view_size: Option<egui::Vec2>,
     view_revealed_at: Option<Instant>,
     pending_start: Option<f64>,
     can_resume: bool,
@@ -269,6 +270,7 @@ impl Browser {
             analysis: Analysis::new(ctx),
             custom_analysis: None,
             changing_view: false,
+            previous_view_size: None,
             view_revealed_at: None,
             pending_start: None,
             can_resume: false,
@@ -1591,7 +1593,7 @@ impl eframe::App for Browser {
         if std::mem::take(&mut self.changing_view) {
             self.workspace.view = self.workspace.view.other();
             if workspace::animate_resize(frame, ctx, self.workspace.window_size()) {
-                self.workspace.apply_limits(ctx);
+                self.workspace.apply_min_size(ctx);
                 self.view_revealed_at = Some(Instant::now());
             } else {
                 self.workspace.restore_window(ctx);
@@ -1710,7 +1712,11 @@ impl eframe::App for Browser {
         let view = ui.max_rect();
         frame.set_traffic_lights_position(ui.ctx(), egui::Rangef::new(0., 44.), 15.);
         let mode = self.workspace.view;
-        if !ui.input(|input| input.viewport().maximized.unwrap_or(false)) {
+        if self.previous_view_size != Some(view.size())
+            && self.view_revealed_at.is_none()
+            && !ui.input(|input| input.viewport().maximized.unwrap_or(false))
+        {
+            self.previous_view_size = None;
             self.workspace.record_size(view.size());
         }
         let title = Rect::from_min_size(view.min, vec2(view.width(), 44.));
@@ -1757,16 +1763,15 @@ impl eframe::App for Browser {
             self.workspace.inspector_open = !self.workspace.inspector_open;
         }
         if mode_button.show(ui, switch, "switch view").clicked() {
+            self.previous_view_size = Some(view.size());
             if workspace::wants_motion() {
                 self.changing_view = true;
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Maximized(false));
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::MinInnerSize(
-                        View::Compact.limits().0,
+                        View::Compact.min_size(),
                     ));
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::MaxInnerSize(View::Full.limits().1));
             } else {
                 self.workspace.view = mode.other();
                 self.workspace.restore_window(ui.ctx());
