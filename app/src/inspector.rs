@@ -4,7 +4,7 @@ use sift_engine::browser::{
 };
 
 use crate::chrome::PopupMotion as _;
-use crate::chrome::{self, ChromeButton, Icon};
+use crate::chrome::{self, ButtonStyle, ChromeButton, Icon};
 use crate::library::date;
 use crate::search::{flatten, key_choices, key_value};
 use crate::tag_manager::{tag_color, tag_pill};
@@ -569,13 +569,8 @@ pub fn bpm_menu(
         ui.add_space(8.);
         ui.label(RichText::new("beats").color(colors.secondary));
         if let Some(value) = positive(&draft.beats).and_then(|beats| calculate(beats, *round))
-            && (ui
-                .button(chrome::value_label(
-                    ui.painter(),
-                    &format!("→ {value}"),
-                    13.,
-                    egui::Color32::PLACEHOLDER,
-                ))
+            && (ChromeButton::action(&format!("→ {value}"), ButtonStyle::Secondary)
+                .add(ui)
                 .clicked()
                 || (input.lost_focus() && confirm(ui)))
         {

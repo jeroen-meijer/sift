@@ -49,6 +49,7 @@ use settings::Settings;
 use table::{ScrollRows, Table, TableAction};
 use tag_manager::{ManagerAction, TagManager};
 use tag_picker::TagPicker;
+use updates::UpdateCheck;
 use waveform::{Display, Wave};
 use worker::Worker;
 use workspace::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, View, Workspace};
@@ -167,6 +168,7 @@ struct Browser {
     wave: Option<Arc<Wave>>,
     audio_duration: Option<f64>,
     player: PlayerEngine,
+    updates: UpdateCheck,
     settings: Option<Settings>,
     save_preferences: Worker<LibraryPreferences, ()>,
     tag_manager: Option<TagManager>,
@@ -251,6 +253,7 @@ impl Browser {
             wave: None,
             audio_duration: None,
             player,
+            updates: UpdateCheck::new(ctx),
             settings: None,
             save_preferences: settings::save_worker(ctx),
             tag_manager: None,
@@ -330,6 +333,7 @@ impl Browser {
             &mut self.workspace,
             &mut self.player,
             &mut self.save_preferences,
+            &mut self.updates,
             (
                 self.library
                     .samples
@@ -780,7 +784,8 @@ impl Browser {
     }
 
     fn modal_open(&self) -> bool {
-        self.settings.is_some()
+        self.updates.prompt_open()
+            || self.settings.is_some()
             || self.tag_manager.is_some()
             || self.tag_picker.is_some()
             || self.remove_folder.is_some()
@@ -1304,7 +1309,11 @@ impl Browser {
             );
         let mut new_scope = None;
         egui::Popup::menu(&scope_button).show_animated(|ui| {
-            if ui.button("All samples").clicked() {
+            let (_, row) = ui.allocate_space(vec2(238., CONTROL_HEIGHT));
+            if ChromeButton::labeled("All samples", None)
+                .show(ui, row, "all samples")
+                .clicked()
+            {
                 new_scope = Some(None);
                 ui.close();
             }
@@ -1498,6 +1507,8 @@ impl eframe::App for Browser {
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.updates
+            .poll(ctx, self.workspace.dismissed_update.as_ref());
         if let Some(result) = self.drag_job.poll() {
             match result {
                 Ok(path) => self.drag_clip = Some(path),
@@ -1756,12 +1767,23 @@ impl eframe::App for Browser {
         }
         if self.settings.is_none()
             && self.tag_manager.is_none()
+            && !self.updates.prompt_open()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma))
         {
             self.settings = Some(Settings::open(ui.ctx(), &self.player));
         }
+        let control_to_left = |right: egui::Pos2| {
+            let size = inspector_button.size();
+            Rect::from_center_size(right - vec2(size.x / 2. + 4., 0.), size)
+        };
+        let update = control_to_left(switch.left_center());
+        let controls_left = if self.updates.show_toolbar_button(ui, update) {
+            update.left_center()
+        } else {
+            switch.left_center()
+        };
         let drag_right = if mode == View::Compact || self.library.roots.is_empty() {
-            let menu = Rect::from_center_size(switch.left_center() - vec2(17., 0.), vec2(26., 26.));
+            let menu = control_to_left(controls_left);
             let response =
                 ChromeButton::icon("Library actions", Icon::More).show(ui, menu, "library actions");
             let mut add = false;
@@ -1806,7 +1828,7 @@ impl eframe::App for Browser {
             }
             menu.left()
         } else {
-            switch.left()
+            controls_left.x
         };
         let title_drag =
             Rect::from_min_max(title.min + vec2(78., 0.), pos2(drag_right, title.bottom()));
@@ -2100,6 +2122,23 @@ impl Browser {
                 self.notice = dialog.run(&self.analysis).err();
             } else if close {
                 self.custom_analysis = None;
+            }
+        }
+        if self.tag_manager.is_none()
+            && self.tag_picker.is_none()
+            && self.remove_folder.is_none()
+            && self.remove_sample.is_none()
+            && self.custom_analysis.is_none()
+            && let Some(version) = self.updates.show_prompt(ui.ctx())
+            && self
+                .workspace
+                .dismissed_update
+                .as_ref()
+                .is_none_or(|dismissed| version.cmp_precedence(dismissed).is_gt())
+        {
+            self.workspace.dismissed_update = Some(version);
+            if let Err(error) = self.workspace.save() {
+                eprintln!("Could not save Sift's update choice: {error}");
             }
         }
     }

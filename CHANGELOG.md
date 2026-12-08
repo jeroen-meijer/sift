@@ -1,5 +1,8 @@
 ## Upcoming
 
+- feat(updates): see what’s new and install with one click on macOS and Windows. Choose Later to hide the startup prompt until a newer version is available, or reopen it from the update icon.
+- style(app): use consistent buttons across the app and add a Theme heading in Appearance
+
 ## 1.0.1
 
 - feat(settings): show release highlights in About and when an update is available

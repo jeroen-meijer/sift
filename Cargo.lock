@@ -4531,6 +4531,10 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
 
 [[package]]
 name = "send_wrapper"
@@ -4631,16 +4635,20 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "sift"
 version = "1.0.1"
 dependencies = [
+ "base64",
  "chrono",
  "directories",
  "drag",
  "eframe",
+ "hex",
+ "libc",
  "raw-window-handle",
  "reqwest",
  "rfd",
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "sift-engine",
  "tempfile",
  "wgpu",

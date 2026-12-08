@@ -377,16 +377,24 @@ fn selection_menu(
             ui.data_mut(|data| data.insert_temp(id, bounds));
             let mut action = None;
             ui.horizontal(|ui| {
-                if ui.button("Clear").clicked() {
+                if ChromeButton::action("Clear", ButtonStyle::Secondary)
+                    .add(ui)
+                    .clicked()
+                {
                     action = Some(Action::Region(None));
                 }
-                if ui.button("Save clip…").clicked() {
+                if ChromeButton::action("Save clip…", ButtonStyle::Secondary)
+                    .add(ui)
+                    .clicked()
+                {
                     action = Some(Action::SaveClip);
                 }
                 if let Some(region) = parsed
                     && (ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-                    }) || ui.button("Apply").clicked())
+                    }) || ChromeButton::action("Apply", ButtonStyle::Primary)
+                        .add(ui)
+                        .clicked())
                 {
                     action = Some(Action::Region(Some(region)));
                 }

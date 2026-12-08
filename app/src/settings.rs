@@ -11,7 +11,7 @@ use crate::analysis::Maintenance;
 use crate::chrome::{self, ButtonStyle, ChromeButton, Icon, PopupMotion as _, Theme};
 use crate::detail::Transport;
 use crate::table::RowDensity;
-use crate::updates::{self, Release};
+use crate::updates::UpdateCheck;
 use crate::worker::Worker;
 use crate::workspace::{HoverKey, Workspace};
 
@@ -73,8 +73,6 @@ pub struct Settings {
     cache_job: Worker<CacheAction, ClipCache>,
     confirm: Option<Maintenance>,
     recording_hover: bool,
-    update_job: Worker<(), Option<Release>>,
-    update_result: Option<Result<Option<Release>, String>>,
 }
 
 enum CacheAction {
@@ -122,8 +120,6 @@ impl Settings {
             cache_job,
             confirm: None,
             recording_hover: false,
-            update_job: Worker::new(ctx, "Could not check for updates.", |()| updates::check()),
-            update_result: None,
         }
     }
 
@@ -133,6 +129,7 @@ impl Settings {
         workspace: &mut Workspace,
         player: &mut PlayerEngine,
         save: &mut Worker<LibraryPreferences, ()>,
+        updates: &mut UpdateCheck,
         (missing, samples): (usize, usize),
     ) -> SettingsResult {
         if let Some(result) = self.load.poll() {
@@ -239,12 +236,12 @@ impl Settings {
                                     let missing_label =
                                         format!("{missing} missing or moved samples");
                                     setting(ui, "Missing samples", &missing_label, |ui| {
-                                        if ui
-                                            .add_enabled(
-                                                missing > 0,
-                                                egui::Button::new("Remove from index"),
-                                            )
-                                            .clicked()
+                                        if ChromeButton::action(
+                                            "Remove from index",
+                                            ButtonStyle::Secondary,
+                                        )
+                                        .add_enabled(ui, missing > 0)
+                                        .clicked()
                                         {
                                             self.confirm = Some(Maintenance::PurgeMissing(None));
                                         }
@@ -257,12 +254,12 @@ impl Settings {
                                         "Refresh metadata",
                                         "Match files against the local Splice catalog again.",
                                         |ui| {
-                                            if ui
-                                                .add_enabled(
-                                                    enabled && samples > 0,
-                                                    egui::Button::new("Refresh"),
-                                                )
-                                                .clicked()
+                                            if ChromeButton::action(
+                                                "Refresh",
+                                                ButtonStyle::Secondary,
+                                            )
+                                            .add_enabled(ui, enabled && samples > 0)
+                                            .clicked()
                                             {
                                                 maintenance = Some(Maintenance::RefreshMetadata);
                                             }
@@ -273,12 +270,12 @@ impl Settings {
                                         "Reanalyze library",
                                         "Rebuild automatically detected information and waveforms.",
                                         |ui| {
-                                            if ui
-                                                .add_enabled(
-                                                    samples > 0,
-                                                    egui::Button::new("Reanalyze…"),
-                                                )
-                                                .clicked()
+                                            if ChromeButton::action(
+                                                "Reanalyze…",
+                                                ButtonStyle::Secondary,
+                                            )
+                                            .add_enabled(ui, samples > 0)
+                                            .clicked()
                                             {
                                                 self.confirm = Some(Maintenance::ReanalyzeLibrary);
                                             }
@@ -296,7 +293,7 @@ impl Settings {
                         Category::Shortcuts => {
                             shortcuts(ui, &mut workspace.hover_preview, &mut self.recording_hover)
                         }
-                        Category::About => about(ui, &mut self.update_job, &mut self.update_result),
+                        Category::About => about(ui, updates),
                     }
                     false
                 })
@@ -343,14 +340,19 @@ impl Settings {
         let mut requested = None;
         setting(ui, "Clip cache", &detail, |ui| {
             ui.add_enabled_ui(!self.cache_job.is_pending(), |ui| {
-                if ui.button("Change folder…").clicked()
+                if ChromeButton::action("Change folder…", ButtonStyle::Secondary)
+                    .add(ui)
+                    .clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .set_directory(&cache.directory)
                         .pick_folder()
                 {
                     requested = Some(CacheAction::Change(path));
                 }
-                if ui.button("Clear default cache").clicked() {
+                if ChromeButton::action("Clear default cache", ButtonStyle::Secondary)
+                    .add(ui)
+                    .clicked()
+                {
                     requested = Some(CacheAction::Clear);
                 }
             });
@@ -511,6 +513,9 @@ fn appearance(ui: &mut Ui, theme: &mut Theme, density: &mut RowDensity) {
     setting(ui, "Sample row height", "", |ui| {
         *density = chrome::segmented(ui, *density, &RowDensity::OPTIONS);
     });
+    ui.add_space(6.);
+    chrome::heading_label(ui, "Theme", 14.);
+    ui.add_space(8.);
     ui.spacing_mut().item_spacing = vec2(10., 10.);
     ui.horizontal_wrapped(|ui| {
         let width = if ui.available_width() < 370. {
@@ -635,7 +640,9 @@ fn library(ui: &mut Ui, preferences: &mut LibraryPreferences, new_pattern: &mut 
             vec2(176., 28.),
             egui::Align2::LEFT_CENTER,
         );
-        if (ui.button("Add").clicked()
+        if (ChromeButton::action("Add", ButtonStyle::Secondary)
+            .add(ui)
+            .clicked()
             || (input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))))
             && !new_pattern.trim().is_empty()
         {
@@ -719,10 +726,17 @@ fn shortcuts(ui: &mut Ui, hover_key: &mut Option<HoverKey>, recording: &mut bool
             if *recording {
                 ui.label("Press a shortcut");
             } else {
-                if hover_key.is_some() && ui.button("Clear").clicked() {
+                if hover_key.is_some()
+                    && ChromeButton::action("Clear", ButtonStyle::Secondary)
+                        .add(ui)
+                        .clicked()
+                {
                     *hover_key = None;
                 }
-                if ui.button("Record").clicked() {
+                if ChromeButton::action("Record", ButtonStyle::Secondary)
+                    .add(ui)
+                    .clicked()
+                {
                     *recording = true;
                 }
                 let label = hover_key.as_ref().and_then(HoverKey::shortcut).map_or_else(
@@ -774,60 +788,15 @@ fn shortcuts(ui: &mut Ui, hover_key: &mut Option<HoverKey>, recording: &mut bool
     }
 }
 
-fn about(
-    ui: &mut Ui,
-    job: &mut Worker<(), Option<Release>>,
-    result: &mut Option<Result<Option<Release>, String>>,
-) {
-    if let Some(reply) = job.poll() {
-        *result = Some(reply);
-    }
+fn about(ui: &mut Ui, updates: &mut UpdateCheck) {
+    let colors = chrome::palette(ui.ctx());
     setting(ui, "Version", "", |ui| {
-        ui.label(APPLICATION_VERSION);
+        ui.label(RichText::new(APPLICATION_VERSION).color(colors.secondary));
     });
-    if ui
-        .add_enabled(!job.is_pending(), egui::Button::new("Check for updates"))
-        .clicked()
-    {
-        *result = job.send(()).err().map(Err);
-    }
-    if job.is_pending() {
-        ui.label("Checking for updates…");
-    } else if let Some(check) = result {
-        match check {
-            Ok(Some(release)) => {
-                ui.hyperlink_to(format!("Download Sift {}", release.tag), &release.url);
-                if let Some(notes) = &release.notes {
-                    show_release_notes(ui, notes);
-                }
-            }
-            Ok(None) => {
-                ui.label("Sift is up to date.");
-            }
-            Err(error) => {
-                ui.label(error.as_str());
-            }
-        }
-    }
-    if let Some(notes) = updates::installed_notes() {
-        ui.add_space(14.);
-        chrome::heading_label(ui, "Release notes", 14.);
-        ui.add_space(7.);
-        show_release_notes(ui, notes);
-    }
-}
-
-fn show_release_notes(ui: &mut Ui, notes: &str) {
-    for line in notes.lines().filter(|line| !line.trim().is_empty()) {
-        if let Some(heading) = line.strip_prefix("## ") {
-            ui.add_space(6.);
-            chrome::heading_label(ui, heading, 13.);
-        } else if let Some(bullet) = line.strip_prefix("- ") {
-            ui.label(format!("• {bullet}"));
-        } else {
-            ui.label(line);
-        }
-    }
+    setting(ui, "Software updates", &updates.status_text(), |ui| {
+        updates.show_action(ui);
+    });
+    updates.show_update_details(ui);
 }
 
 fn setting(ui: &mut Ui, label: &str, description: &str, content: impl FnOnce(&mut Ui)) {
@@ -895,7 +864,8 @@ mod tests {
                     label,
                     "Start playback when the selection changes.",
                     |ui| {
-                        let control = ui.button("Preview");
+                        let control =
+                            ChromeButton::action("Preview", ButtonStyle::Secondary).add(ui);
                         assert!(control.rect.center().y < top + 110.);
                         assert!(control.rect.right() > 450.);
                     },
