@@ -17,6 +17,8 @@
   <a href="https://github.com/jeroen-meijer/sift/releases/latest/download/Sift_Windows_x64-setup.exe"><img alt="Download" src="https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white" /></a>
 </p>
 
+Upgrading from Sift 0.5.x? Download and install the new version from the buttons above. Sift opens your existing sample library after the upgrade.
+
 <p align="center">
   <img src="assets/screenshot.png" alt="Sift screenshot" width="900" />
 </p>

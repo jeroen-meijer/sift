@@ -5,7 +5,7 @@
 - feat(search): update results as you change filters and reveal a sample folder in the sidebar
 - feat(workspace): resize the folder sidebar and waveform and restore the workspace after quitting
 - feat(tags): create tags in the tree, drag to move them, and edit tags for multiple samples
-- feat(settings): browse preferences by category, check for updates, and read release notes
+- feat(settings): browse preferences by category, check for updates, and read release notes. If you’re upgrading from 0.5.x, download and run the installer for your platform from this release page.
 - feat(library): choose sample columns from the header and open sample details next to the results
 - feat(audio): save a waveform selection as a WAV file
 
