@@ -1,5 +1,8 @@
 ## Upcoming
 
+- feat(settings): show release highlights in About and when an update is available
+- fix(updates): let people on Sift 0.5.x upgrade to the native app from the update prompt
+
 ## 1.0.0
 
 - feat(app): run Sift with a native interface for faster browsing and window resizing

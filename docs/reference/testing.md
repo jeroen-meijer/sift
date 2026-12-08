@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Engine and UI unit tests | `cargo nextest run --locked --workspace` | Indexing, migrations, audio, metadata, native layout, input and rendering logic |
 | Engine microbenchmarks | `cargo bench -p sift-engine --bench audio_hotpath` | Decode, peak building, analysis, and clip export |
-| Release tool tests | `bun test tool` | Changelog extraction |
+| Release tool tests | `bun test tool` | Versioned notes and GitHub release formatting |
 | Docs | `just check-docs` | Markdown links, filenames and lint |
 | Local preflight | `just check` | Format, Clippy, nextest, release tool tests and docs |
 

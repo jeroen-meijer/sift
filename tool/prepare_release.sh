@@ -6,7 +6,7 @@
 #   ./tool/prepare_release.sh <x.y.z>        # commit on main and push (triggers publish)
 #   ./tool/prepare_release.sh <x.y.z> --pr   # Loudline-style release PR instead
 #
-# Requires: git, gh, bun, awk; clean working tree; run from repo root.
+# Requires git, gh, bun, awk, and notes for the release in RELEASE_NOTES.md.
 
 set -eu
 
@@ -14,6 +14,7 @@ ROOT="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 CHANGELOG_PATH="CHANGELOG.md"
+RELEASE_NOTES_PATH="RELEASE_NOTES.md"
 CHANGELOG_REWRITE_SCRIPT="$ROOT/tool/rewrite_changelog_for_release.sh"
 RELEASE_LABEL="release"
 MODE="main"
@@ -37,8 +38,8 @@ echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
   exit 2
 }
 
-if [ -n "$(git status --porcelain)" ]; then
-  echo "error: working tree is dirty; commit or stash first." >&2
+if [ -n "$(git status --porcelain -- . ":(exclude)$RELEASE_NOTES_PATH")" ]; then
+  echo "error: commit or stash changes outside $RELEASE_NOTES_PATH first." >&2
   exit 1
 fi
 
@@ -66,7 +67,6 @@ if [ "$MODE" = "pr" ]; then
     echo "error: branch ${BRANCH} already exists." >&2
     exit 1
   fi
-  git checkout -b "$BRANCH"
 else
   if [ "$CURRENT_BRANCH" != "main" ]; then
     echo "error: direct release must run on main (current: ${CURRENT_BRANCH}). Use --pr or checkout main." >&2
@@ -75,13 +75,19 @@ else
   git pull --ff-only origin main
 fi
 
+bun tool/releaseNotes.ts "$VERSION"
+
+if [ "$MODE" = "pr" ]; then
+  git checkout -b "$BRANCH"
+fi
+
 "$CHANGELOG_REWRITE_SCRIPT" "$VERSION" \
   "$ROOT/$CHANGELOG_PATH" "$ROOT/$CHANGELOG_PATH"
 
 just set-version "$VERSION"
 just check
 
-git add "$CHANGELOG_PATH" Cargo.toml Cargo.lock
+git add "$CHANGELOG_PATH" "$RELEASE_NOTES_PATH" Cargo.toml Cargo.lock
 
 git commit -m "chore: prepare release ${VERSION}"
 
