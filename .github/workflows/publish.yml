@@ -116,7 +116,7 @@ jobs:
         run: just package-macos "$RUST_TARGET"
 
       - name: Install Inno Setup
-        if: runner.os == 'Windows' && needs.verify-release.outputs.legacy_bridge != 'true'
+        if: runner.os == 'Windows'
         run: |
           if (!(Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'))) {
             choco install innosetup -y --no-progress
@@ -124,7 +124,7 @@ jobs:
           }
 
       - name: Build Windows installer
-        if: runner.os == 'Windows' && needs.verify-release.outputs.legacy_bridge != 'true'
+        if: runner.os == 'Windows'
         run: just package-windows
 
       - name: Set up Bun for the legacy Windows installer

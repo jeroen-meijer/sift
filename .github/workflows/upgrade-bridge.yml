@@ -37,7 +37,7 @@ jobs:
           $nativeHash = (Get-FileHash 'target/release/sift.exe').Hash
           if ($oldHash -eq $nativeHash) { throw 'Expected to start with the legacy executable' }
 
-          $bridge = (Resolve-Path 'release-assets/Sift_Windows_x64-setup.exe').Path
+          $bridge = (Resolve-Path 'release-assets/Sift_legacy_Windows_x64-setup.exe').Path
           $update = Start-Process $bridge -ArgumentList '/P', '/UPDATE' -Wait -PassThru
           if ($update.ExitCode -ne 0) { throw "Installing the bridge failed ($($update.ExitCode))" }
           if ((Get-FileHash $app).Hash -ne $nativeHash) { throw 'The bridge did not replace the legacy executable in place' }

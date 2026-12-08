@@ -6,7 +6,7 @@ const tauriCli = "@tauri-apps/cli@2.12.0";
 const packages = {
   "darwin-aarch64": "Sift_aarch64.app.tar.gz",
   "darwin-x86_64": "Sift_x64.app.tar.gz",
-  "windows-x86_64": "Sift_Windows_x64-setup.exe",
+  "windows-x86_64": "Sift_legacy_Windows_x64-setup.exe",
 };
 
 function tauri(args: string[], env = process.env): void {
