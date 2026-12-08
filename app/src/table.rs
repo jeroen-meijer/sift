@@ -742,7 +742,11 @@ impl Table<'_> {
                                     &value,
                                     false,
                                     12.5,
-                                    colors.secondary,
+                                    if value == "-" {
+                                        colors.dim
+                                    } else {
+                                        colors.secondary
+                                    },
                                 );
                             }
                             if response.drag_started()
