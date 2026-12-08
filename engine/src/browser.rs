@@ -131,7 +131,7 @@ pub fn read_library() -> AppResult<BrowserLibrary> {
                 .select(BrowserSample::as_select())
                 .load(conn)?,
             peaks_dir: paths.peaks_dir,
-            folders: crate::library::folder_tree(conn, None)?,
+            folders: crate::library::folder_tree(conn)?,
             tags: crate::samples::tag_chips(conn, None)?,
         })
     })
@@ -730,7 +730,7 @@ mod tests {
             .expect("read favorite after reopening for write");
         assert_eq!(saved, 1);
         assert_eq!(
-            crate::library::folder_tree(&mut reader, None)
+            crate::library::folder_tree(&mut reader)
                 .expect("folder tree")
                 .len(),
             2,

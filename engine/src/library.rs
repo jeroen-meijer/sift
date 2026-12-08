@@ -165,13 +165,7 @@ pub fn set_folder_favorite(
 ///
 /// Only folders that contain indexed samples (or are ancestors of those) appear.
 /// Safe on Dropbox / File Provider roots.
-///
-/// `max_depth` limits nesting under each root (`Some(1)` is roots plus packs for
-/// first paint). `None` includes every ancestor of every sample parent.
-pub fn folder_tree(
-    conn: &mut SqliteConnection,
-    max_depth: Option<u32>,
-) -> AppResult<Vec<FolderNode>> {
+pub fn folder_tree(conn: &mut SqliteConnection) -> AppResult<Vec<FolderNode>> {
     let roots = list_roots(conn)?;
     let favs: HashSet<String> = fav_dsl::favorite_folders
         .select(fav_dsl::path)
@@ -195,8 +189,6 @@ pub fn folder_tree(
         .map(|r| (id_from_i64(r.id).unwrap_or(0), r))
         .collect();
 
-    // Folders to show (ancestors of each parent) and inclusive sample counts,
-    // in one ancestor walk. Optional depth is only for the shallow first paint.
     let mut folder_set: HashSet<(i32, String)> = HashSet::new();
     let mut inclusive: HashMap<(i32, String), i64> = HashMap::new();
     for (root_id_i32, parent, count) in &rows {
@@ -205,9 +197,7 @@ pub fn folder_tree(
         };
         let mut cur = parent.clone();
         loop {
-            if within_depth(&root.path, &cur, max_depth) {
-                folder_set.insert((*root_id_i32, cur.clone()));
-            }
+            folder_set.insert((*root_id_i32, cur.clone()));
             let slot = inclusive.entry((*root_id_i32, cur.clone())).or_insert(0);
             *slot = slot.saturating_add(*count);
             if cur == root.path {
@@ -246,9 +236,6 @@ pub fn folder_tree(
         paths.sort_by(|a, b| cmp_tree_paths(a, b));
         for path in paths {
             let depth = depth_under_root(&root.path, &path);
-            if !within_depth(&root.path, &path, max_depth) && path != root.path {
-                continue;
-            }
             let name = if path == root.path {
                 root.label.clone()
             } else {
@@ -271,40 +258,21 @@ pub fn folder_tree(
     Ok(nodes)
 }
 
-fn within_depth(root: &str, path: &str, max_depth: Option<u32>) -> bool {
-    max_depth.is_none_or(|max| depth_under_root(root, path) <= max)
-}
-
 fn depth_under_root(root: &str, path: &str) -> u32 {
-    if path == root {
-        return 0;
-    }
-    let rest = path.strip_prefix(root).unwrap_or(path);
-    let rest = rest.trim_start_matches(std::path::MAIN_SEPARATOR);
-    if rest.is_empty() {
-        return 0;
-    }
-    u32::try_from(rest.split(std::path::MAIN_SEPARATOR).count()).unwrap_or(u32::MAX)
+    let path = Path::new(path);
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    u32::try_from(relative.components().count()).unwrap_or(u32::MAX)
 }
 
 /// Compare paths so each directory's descendants stay together under it.
 fn cmp_tree_paths(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let mut aa = a.split(std::path::MAIN_SEPARATOR);
-    let mut bb = b.split(std::path::MAIN_SEPARATOR);
-    loop {
-        match (aa.next(), bb.next()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) => {
-                let ord = x.to_lowercase().cmp(&y.to_lowercase());
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-        }
-    }
+    let a = Path::new(a)
+        .iter()
+        .map(|component| component.to_string_lossy().to_lowercase());
+    let b = Path::new(b)
+        .iter()
+        .map(|component| component.to_string_lossy().to_lowercase());
+    a.cmp(b)
 }
 
 #[cfg(test)]
@@ -349,7 +317,7 @@ mod tests {
         insert_sample(&mut conn, root_id, "/lib/drums/snare.wav");
         insert_sample(&mut conn, root_id, "/lib/fx/rise.wav");
 
-        let nodes = folder_tree(&mut conn, None).unwrap();
+        let nodes = folder_tree(&mut conn).unwrap();
         let count = |path: &str| {
             nodes
                 .iter()
@@ -365,24 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_tree_respects_max_depth() {
-        let mut conn = crate::db::test_conn();
-        diesel::insert_into(roots_dsl::roots)
-            .values((roots_dsl::path.eq("/lib"), roots_dsl::label.eq("lib")))
-            .execute(&mut conn)
-            .unwrap();
-        let root_id: i32 = roots_dsl::roots
-            .select(roots_dsl::id)
-            .first(&mut conn)
-            .unwrap();
-        insert_sample(&mut conn, root_id, "/lib/a/b/c/x.wav");
-        let nodes = folder_tree(&mut conn, Some(1)).unwrap();
-        assert!(nodes.iter().any(|n| n.path == "/lib/a"));
-        assert!(!nodes.iter().any(|n| n.path == "/lib/a/b"));
-    }
-
-    #[test]
-    fn folder_tree_unlimited_includes_deep_parents() {
+    fn folder_tree_preserves_deep_parents_and_depth() {
         let mut conn = crate::db::test_conn();
         diesel::insert_into(roots_dsl::roots)
             .values((roots_dsl::path.eq("/lib"), roots_dsl::label.eq("lib")))
@@ -393,11 +344,11 @@ mod tests {
             .first(&mut conn)
             .unwrap();
         insert_sample(&mut conn, root_id, "/lib/a/b/c/d/e/f/g/Drum_Loops/x.wav");
-        let nodes = folder_tree(&mut conn, None).unwrap();
+        let nodes = folder_tree(&mut conn).unwrap();
         assert!(
             nodes
                 .iter()
-                .any(|n| n.path == "/lib/a/b/c/d/e/f/g/Drum_Loops")
+                .any(|n| n.path == "/lib/a/b/c/d/e/f/g/Drum_Loops" && n.depth == 8)
         );
         assert!(nodes.iter().any(|n| n.path == "/lib/a/b/c/d/e/f/g"));
     }
@@ -416,7 +367,7 @@ mod tests {
         insert_sample(&mut conn, root_id, "/lib/avant/sub/a.wav");
         insert_sample(&mut conn, root_id, "/lib/blackout/b.wav");
 
-        let paths: Vec<_> = folder_tree(&mut conn, None)
+        let paths: Vec<_> = folder_tree(&mut conn)
             .unwrap()
             .into_iter()
             .map(|n| n.path)
@@ -447,7 +398,7 @@ mod tests {
         insert_sample(&mut conn, root_id, "/lib/FX/Risers/b.wav");
         insert_sample(&mut conn, root_id, "/lib/FX One Shots/c.wav");
 
-        let paths: Vec<_> = folder_tree(&mut conn, None)
+        let paths: Vec<_> = folder_tree(&mut conn)
             .unwrap()
             .into_iter()
             .map(|n| n.path)
