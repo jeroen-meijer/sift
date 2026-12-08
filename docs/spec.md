@@ -127,8 +127,8 @@ Priority: Must · Should · Open · Later
 - Must: Columns at least: name, type (loop/one-shot if known), BPM, key, tags, favorite (column visibility may vary).
 - Must: Inline row waveforms, toggleable; default on.
 - Must: Default columns show Name, BPM, Key, Waveform, and Time next to play and favorite controls. The results header menu controls optional columns, including type, tags, folder, source, and available file dates. Keep the Splice icon for samples from Splice.
-- Must: Keep the folder sidebar and docked sample inspector separate from the results and preview. Compact view fits beside a DAW and keeps folder scope, search, preview, and sample actions available.
-- Must: Reopen the last search, folder scope, Favorites filter, inspector state, and preview height. Remember window position and size in Full and Compact view independently.
+- Must: Keep the resizable folder sidebar and docked sample inspector separate from the results and preview. Compact view fits beside a DAW and keeps folder scope, search, preview, and sample actions available.
+- Must: Reopen the last search, folder scope, Favorites filter, inspector state, sidebar width, and preview height. Remember window position and size in Full and Compact view independently.
 - Must: Selecting a row updates the detail/preview surface.
 - Must: Row waveforms are interactive: click plays from that position; hover shows a light/white vertical cursor at the play-from point.
 - Should: Lazy/downsample waveforms so large result sets stay usable. Peakfile format and renderer are an engineering choice.
@@ -340,7 +340,7 @@ Drag origin decides the payload:
 - Privacy: Local-first; no account for core use.
 - Reliability: Crash/force-quit must not corrupt the library index; analysis can resume.
 - v1 quality bar: Complete Must coverage of this spec plus the Claude Design surfaces, usable day to day on a local library. Analysis, fuzzy search, and watch edge cases may be imperfect. Ship Must coverage, then tune from use.
-- Implementation bias: Prefer maintained Rust crates and existing React packages when they fit (audio I/O, decode, FS watch, SQLite, BPM/key, table virtualization, i18n). Custom code for product glue and UI chrome; avoid reimplementing OS integration or DSP that a crate already does well.
+- Implementation bias: Prefer maintained Rust crates for audio I/O, decode, file watching, SQLite, BPM and key analysis, and desktop controls. Keep the product-specific layout and interactions in the app.
 
 ---
 

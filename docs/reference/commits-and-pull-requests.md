@@ -101,7 +101,7 @@ Rules:
 
 ## Before you open
 
-1. `just check` when Rust, frontend, docs, or CI-related files changed (same gates as CI on this machine).
+1. Run `just check` before pushing code, docs, or CI changes.
 2. Update `CHANGELOG.md` → `## Upcoming` for user-visible work. CI checks that Upcoming changed vs the PR base (`tool/check_changelog_pr.sh`). You may rewrite, merge, or drop unshipped Upcoming bullets. Do not leave Upcoming identical to the base.
 3. Prefer one clear change per PR when practical.
 

@@ -40,12 +40,4 @@ The waveform check timed the interval between the changed sample title and the m
 
 The resize drags gave one reported window-size change each, so they could not measure how closely either app redraws as the window follows the pointer. The pointer-motion substitute also failed to produce dependable hover events. The user observed faster resize and hover feedback in the prototype. Both need a physical pointer pass with a trace that records input and presented frames. [Apple’s responsiveness profiling guide](https://developer.apple.com/documentation/xcode/improving-app-responsiveness?changes=_7____3&language=objc).
 
-Keep Tauri for now. The prototype made a convincing case for lower memory and a list that stays populated during fast scrolling. First see how much of the scrolling and resize delay can be removed in the existing browser. Before choosing a port, test native waveform recovery, drag into a DAW, keyboard and accessibility behavior, and Windows. The benchmark supports investing in those checks before committing to a full migration.
-
-## Checks
-
-```bash
-cargo test --locked --manifest-path native-poc/Cargo.toml
-cd src-tauri
-cargo test --locked --no-default-features --features native-browser --lib native_browser
-```
+At the time, the recommendation was to keep the webview until more native workflows could be tested. The prototype justified that next round of work through its lower memory use and stable rows during fast scrolling. The native app now ships from the main Rust workspace.
