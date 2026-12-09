@@ -1,5 +1,7 @@
 ## Upcoming
 
+## 1.2.0
+
 - feat(library): hide samples from the right-click menu or with H. Hidden samples stay out of results until Hidden in Filters is set to Show or Only, where they show dimmed with an eye icon
 - feat(library): move samples to the Trash or Recycle Bin from the right-click menu or ⌘⌫. One sample goes at once, with an Undo button. For several samples Sift asks first and unlocks the button after 3 seconds
 - feat(library): undo hide, unhide, use count reset and Trash with Cmd+Z or Ctrl+Z until you quit Sift
