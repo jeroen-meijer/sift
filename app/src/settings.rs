@@ -90,6 +90,40 @@ pub struct SettingsResult {
 }
 
 impl Settings {
+    #[cfg(feature = "screenshot")]
+    pub(crate) fn screenshot_page(&mut self, scene: &str) {
+        self.category = match scene {
+            "settings-playback" | "audio-output" => Category::Playback,
+            "settings-library" | "purge-missing" => Category::Library,
+            "settings-analysis" | "reanalyze-library" => Category::Analysis,
+            "settings-shortcuts" => Category::Shortcuts,
+            "settings-about" | "settings-update" => Category::About,
+            _ => Category::Appearance,
+        };
+        self.confirm = match scene {
+            "reanalyze-library" => Some(Maintenance::ReanalyzeLibrary),
+            "purge-missing" => Some(Maintenance::PurgeMissing(None)),
+            _ => None,
+        };
+        if scene == "audio-output" {
+            self.outputs = [
+                ("default", "Default"),
+                ("built-in", "Mac speakers"),
+                ("usb", "USB audio interface"),
+            ]
+            .map(|(id, name)| OutputDeviceInfo {
+                id: id.into(),
+                name: name.into(),
+                is_default: id == "default",
+            })
+            .into();
+            self.output_error = None;
+        }
+        if self.category == Category::Analysis {
+            let _ = self.catalog_job.send(());
+        }
+    }
+
     pub fn open(ctx: &egui::Context, player: &PlayerEngine) -> Self {
         let output = player.list_devices();
         let mut load = Worker::new(ctx, "Could not read library preferences.", |()| {
@@ -247,6 +281,22 @@ impl Settings {
                                             self.confirm = Some(Maintenance::PurgeMissing(None));
                                         }
                                     });
+                                    setting(
+                                        ui,
+                                        "Use counts",
+                                        "Counted each time you drag a sample into another program.",
+                                        |ui| {
+                                            if ChromeButton::action(
+                                                "Reset all…",
+                                                ButtonStyle::Secondary,
+                                            )
+                                            .add_enabled(ui, samples > 0)
+                                            .clicked()
+                                            {
+                                                self.confirm = Some(Maintenance::ResetUseCounts);
+                                            }
+                                        },
+                                    );
                                 } else {
                                     analysis(ui, preferences);
                                     let enabled = preferences.splice_enabled;
@@ -333,9 +383,16 @@ impl Settings {
         let Some(cache) = &self.cache else {
             return;
         };
+        let directory = &cache.directory;
+        #[cfg(feature = "screenshot")]
+        let directory = if crate::screenshot::is(ui.ctx(), "settings-analysis") {
+            std::path::Path::new("~/Library/Caches/dev.jfk.Sift/clips")
+        } else {
+            directory.as_path()
+        };
         let detail = format!(
             "{} ({})",
-            cache.directory.display(),
+            directory.display(),
             chrome::byte_size(cache.bytes)
         );
         let mut requested = None;
@@ -465,7 +522,10 @@ impl Settings {
                 ..ChromeButton::labeled(selected.map_or("Default", |item| &item.name), None)
             }
             .show(ui, rect, "preview output");
-            egui::Popup::menu(&output_button)
+            let popup = egui::Popup::menu(&output_button);
+            #[cfg(feature = "screenshot")]
+            let popup = crate::screenshot::open_popup(popup, ui.ctx(), "audio-output");
+            popup
                 .align(egui::RectAlign::BOTTOM_END)
                 .show_animated(|ui| {
                     ui.set_width(rect.width());
@@ -498,18 +558,22 @@ impl Settings {
 }
 
 fn confirm_maintenance(ctx: &egui::Context, action: Maintenance) -> (bool, bool) {
-    let (title, body, confirm) = if action == Maintenance::ReanalyzeLibrary {
-        (
+    let (title, body, confirm) = match action {
+        Maintenance::ReanalyzeLibrary => (
             "Reanalyze library?",
             "Sift recalculates BPM, key, and sample type for every sample, including values you set. Sift also rebuilds waveforms. Your tags and favorites stay.",
             "Reanalyze",
-        )
-    } else {
-        (
+        ),
+        Maintenance::ResetUseCounts => (
+            "Reset all use counts?",
+            "Sift sets the use count of every sample back to zero. You cannot undo this.",
+            "Reset all",
+        ),
+        Maintenance::PurgeMissing(_) | Maintenance::RefreshMetadata => (
             "Remove missing samples?",
             "Sift removes missing samples from your library along with their tags and favorite status.",
             "Remove entries",
-        )
+        ),
     };
     chrome::confirm(ctx, title, body, confirm)
 }

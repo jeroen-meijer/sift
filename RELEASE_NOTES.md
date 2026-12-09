@@ -1,5 +1,31 @@
 # Sift release notes
 
+## 1.2.0
+
+You can now hide samples from your results, move unwanted files to the Trash, and sort by how often you’ve used a sample. Use the dice button to shuffle your results when you want to hear something different.
+
+## Features
+
+- Hide samples from the right-click menu or press H. To see them again, open Filters and set Hidden to Show or Only. Right-click a hidden sample to unhide it.
+- Move samples to the Trash (Recycle Bin on Windows) from the right-click menu or with Cmd+Backspace on Mac and Delete on Windows. Sift moves a single file right away. For several files, you can confirm after three seconds.
+- Press Cmd+Z (Ctrl+Z on Windows) to undo hiding, unhiding, moving samples to the Trash, or resetting use counts. Undo is available until you quit Sift.
+- Turn on the Uses column to see how many times you’ve dropped a sample into another app. Click the column header to sort by use count. Reset one sample from its right-click menu or reset all counts in Settings → Library.
+- Click the dice again for a new shuffle. Sift keeps the shuffled order as you search. Hover over the dice and click the X to return to your previous sort.
+
+## Changes
+
+- Select Loop or One-shot from the Type row in Filters. You can also type `type:` or `hidden:` to open either filter from search.
+- Active filter chips show icons and wrap onto extra rows as needed. The Filters badge shows how many filters are active.
+- Right-click a column header to read what each column shows and choose which ones are visible.
+- Sift can now suggest Drums from file or folder names like “drum loop” or “beats,” and DnB from “Drum and Bass.” To update suggestions for an existing sample, choose Analyze again from its right-click menu.
+- If Sift can’t open your library, you can retry, locate the library file in Finder or File Explorer, or start a new library. Sift keeps the old library file alongside the new one.
+
+## Fixes
+
+- Sift keeps the same icon in the Dock and in Finder when you open the app on macOS.
+- The tag list fills the Add or remove tags dialog. Click anywhere on a tag’s row to toggle it, and press Enter to apply your changes.
+- Press Enter on a filter suggestion like Frequency content to open the filter editor. Sift keeps your search text.
+
 ## 1.1.0
 
 This release introduces the frequency filter. Pick a range of frequencies to only show samples that include that band or that only contain content in that band. Sift analyzes existing local samples in the background so they show up in frequency searches as they’re ready.

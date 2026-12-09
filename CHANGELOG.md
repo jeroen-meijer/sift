@@ -1,5 +1,23 @@
 ## Upcoming
 
+- feat(library): hide samples from the right-click menu or with H. Hidden samples stay out of results until Hidden in Filters is set to Show or Only, where they show dimmed with an eye icon
+- feat(library): move samples to the Trash or Recycle Bin from the right-click menu or ⌘⌫. One sample goes at once, with an Undo button. For several samples Sift asks first and unlocks the button after 3 seconds
+- feat(library): undo hide, unhide, use count reset and Trash with Cmd+Z or Ctrl+Z until you quit Sift
+- feat(table): count each drag into another program as a use, show it in the optional Uses column, sort by it, and reset it per sample or in Settings → Library
+- feat(search): shuffle results with the dice button. Click again for a new order, or stop with the X on hover. Searching keeps the shuffled order
+- feat(search): type `hidden:` or use the new Type and Hidden rows at the bottom of Filters
+- feat(search): filter chips show the filter's icon in the accent color, show their full label and wrap onto more rows when the search field is full. The Filters button keeps its width and shows the number of filters on a badge
+- fix(app): the macOS app icon keeps the darker look of the running app, at the size and shape of other Mac apps, and no longer changes when Sift opens
+- feat(analysis): tag samples as Drums when their name or folder says drum, drums, beat or beats and names no drum part. Drum and Bass in a name tags the genre only
+- fix(app): the tag list in Add or remove tags fills the dialog's width. Click anywhere on a tag's row to check it, and press Enter to apply
+- fix(search): pressing Enter on a filter suggestion such as Frequency content opens its editor and keeps the search text
+- feat(app): when Sift cannot open your library, it says why and offers Try again, Show in Finder or Explorer, and Start a new library, which keeps the old file
+- feat(table): the Columns menu describes each column under its name and shows Name as always on
+- chore: capture Sift's views, settings and popups into a local gallery with `just screenshot-gallery`, or one of them with `just screenshot-scene`
+- ci: run macOS and Windows checks when the system Trash integration changes
+- docs: use previous Sift releases as examples when drafting public release notes
+- docs: open prototype presets only when the link names a preset
+
 ## 1.1.0
 
 - fix(app): resize Full and Compact views beyond their old width and height limits

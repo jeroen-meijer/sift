@@ -38,9 +38,17 @@ pub enum Maintenance {
     RefreshMetadata,
     ReanalyzeLibrary,
     PurgeMissing(Option<i64>),
+    ResetUseCounts,
 }
 
 impl Analysis {
+    #[cfg(feature = "screenshot")]
+    pub(crate) fn screenshot_new_files(&mut self) {
+        self.new_files.extend(
+            ["Night Bus Bass.wav", "Room Tone.wav", "Soft Rain Pad.wav"].map(str::to_owned),
+        );
+    }
+
     pub fn new(ctx: &egui::Context) -> Self {
         let (sender, events) = mpsc::channel();
         let progress = sender.clone();
@@ -68,6 +76,7 @@ impl Analysis {
                         Maintenance::RefreshMetadata => observer.refresh_metadata(),
                         Maintenance::ReanalyzeLibrary => observer.reanalyze_library(),
                         Maintenance::PurgeMissing(sample) => observer.purge_missing(sample),
+                        Maintenance::ResetUseCounts => observer.reset_use_counts(),
                     },
                     LibraryWork::Folder(edit) => observer.edit_folder(edit),
                     LibraryWork::SkipFiles(paths) => {

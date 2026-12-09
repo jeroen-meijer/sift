@@ -329,7 +329,10 @@ impl Detail<'_> {
             ..ChromeButton::labeled(self.transport.snap.label(), None)
         };
         let response = control.show(ui, snap_rect, "waveform snap");
-        egui::Popup::menu(&response).show_animated(|ui| {
+        let popup = egui::Popup::menu(&response);
+        #[cfg(feature = "screenshot")]
+        let popup = crate::screenshot::open_popup(popup, ui.ctx(), "waveform-snap");
+        popup.show_animated(|ui| {
             for mode in Snap::ALL {
                 if ui
                     .selectable_label(mode == self.transport.snap, mode.label())
@@ -354,7 +357,10 @@ fn selection_menu(
     if button.clicked() {
         ui.data_mut(|data| data.insert_temp(id, (format!("{start:.3}"), format!("{end:.3}"))));
     }
-    egui::Popup::menu(button)
+    let popup = egui::Popup::menu(button);
+    #[cfg(feature = "screenshot")]
+    let popup = crate::screenshot::open_popup(popup, ui.ctx(), "waveform-selection");
+    popup
         .align(egui::RectAlign::BOTTOM_END)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_animated(|ui| {

@@ -44,6 +44,6 @@ Use the toolchain pinned in `rust-toolchain.toml`. Install Bun packages with `ju
 
 ## Changelog and release
 
-Follow the [PR and release workflow](docs/reference/commits-and-pull-requests.md#workflow). Keep individual PR changes in `CHANGELOG.md` and draft the notes users will read in `RELEASE_NOTES.md`. A developer reviews and approves the user-facing notes before an agent runs `just prepare-release` or publishes a release. A local release build uses the current Cargo version and can be installed without publishing or tagging anything.
+Follow the [PR and release workflow](docs/reference/commits-and-pull-requests.md#workflow). Keep individual PR changes in `CHANGELOG.md`. Before drafting public release notes, [read previous releases for style](docs/reference/commits-and-pull-requests.md#workflow). A developer reviews and approves the draft before an agent runs `just prepare-release` or publishes a release. A local release build uses the current Cargo version and can be installed without publishing or tagging anything.
 
 Commit and push only when requested. Use no AI-tool credit in commits, PRs, or docs.

@@ -209,7 +209,7 @@ impl Analyzer for PathTokenAnalyzer {
         _bpm_max: f64,
     ) -> AnalysisResult {
         let haystack = path.to_string_lossy().to_lowercase();
-        let tokens = tokenize(&haystack);
+        let tokens = drum_and_bass_as_genre(tokenize(&haystack));
         let mut tags: Vec<String> = Vec::new();
         let mut sample_type: Option<String> = None;
 
@@ -231,6 +231,9 @@ impl Analyzer for PathTokenAnalyzer {
                 "tom" | "toms" => push_tag("Drums/Toms"),
                 "cymbal" | "cymbals" | "crash" | "ride" => push_tag("Drums/Cymbals"),
                 "break" | "breaks" | "breakbeat" => push_tag("Drums/Breaks"),
+                "drum" | "drums" | "beat" | "beats" | "drumloop" | "drumloops" => {
+                    push_tag("Drums");
+                }
                 "808" => {
                     if tokens.iter().any(|t| t == "bass") {
                         push_tag("Bass/808");
@@ -318,6 +321,27 @@ fn prune_parent_tags(mut tags: Vec<String>) -> Vec<String> {
         !copy.iter().any(|other| other.starts_with(&prefix))
     });
     tags
+}
+
+/// Reads "drum and bass" (or "drum n bass") as the genre token `dnb`, so its words do not
+/// also tag the sample as Drums and Bass.
+fn drum_and_bass_as_genre(tokens: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut rest = tokens.as_slice();
+    while let Some((first, tail)) = rest.split_first() {
+        if let [link, bass, after @ ..] = tail
+            && (first == "drum" || first == "drums")
+            && (link == "and" || link == "n")
+            && bass == "bass"
+        {
+            out.push("dnb".to_owned());
+            rest = after;
+        } else {
+            out.push(first.clone());
+            rest = tail;
+        }
+    }
+    out
 }
 
 fn tokenize(s: &str) -> Vec<String> {
@@ -1543,6 +1567,27 @@ mod tests {
             180.0,
         );
         assert!(r.suggested_tag_paths.iter().any(|t| t == "Drums/Kick"));
+    }
+
+    #[test]
+    fn drum_words_tag_drums_unless_a_drum_part_is_known() {
+        let mono = vec![0.0; 100];
+        let input = AnalysisInput::from_full_mono(&mono, 44_100);
+        let tags = |path: &str| {
+            PathTokenAnalyzer
+                .analyze(Path::new(path), &input, 70.0, 180.0)
+                .suggested_tag_paths
+        };
+        assert_eq!(
+            tags("/Pack - Loops - Drum Beats/001_a__Drum_Beats_128bpm.wav"),
+            ["Drums"]
+        );
+        assert_eq!(tags("/Drums/Kick_Hard_01.wav"), ["Drums/Kick"]);
+        assert_eq!(tags("/Drum and Bass Pack/Reese_174.wav"), ["Genre/DnB"]);
+        assert_eq!(
+            tags("/Drum n Bass/drum_loop_174.wav"),
+            ["Drums", "Genre/DnB"]
+        );
     }
 
     #[test]

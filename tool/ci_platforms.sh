@@ -12,7 +12,7 @@ while IFS= read -r path; do
     app/src/chrome.rs | app/src/main.rs | app/src/settings.rs | app/src/workspace.rs | app/src/updates.rs | app/src/updates/install.rs | \
     app/src/file_drag.rs | app/src/folder_menu.rs | app/src/sample_menu.rs | app/src/media.rs | app/src/waveform.rs | \
     engine/src/audio/* | engine/src/browser.rs | engine/src/fs_dates.rs | engine/src/fs_ready.rs | \
-    engine/src/library.rs | engine/src/paths.rs | engine/src/splice/detect.rs | engine/src/watch.rs)
+    engine/src/library.rs | engine/src/paths.rs | engine/src/splice/detect.rs | engine/src/trash.rs | engine/src/watch.rs)
       macos=true
       windows=true
       ;;

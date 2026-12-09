@@ -80,6 +80,8 @@ diesel::table! {
         sample_type_source -> Nullable<Text>,
         date_added_ms -> Nullable<BigInt>,
         date_created_ms -> Nullable<BigInt>,
+        hidden -> Integer,
+        use_count -> Integer,
     }
 }
 

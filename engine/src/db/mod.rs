@@ -47,23 +47,7 @@ pub fn wait_for_sqlite_writer(conn: &mut SqliteConnection) -> QueryResult<()> {
 impl Db {
     /// Open and migrate the database without moving data aside on failure.
     pub fn open(paths: &AppPaths) -> AppResult<Self> {
-        // Diesel SQLite expects a filesystem path (not a URL).
-        let mut conn = SqliteConnection::establish(paths.db_path.to_str().unwrap_or_default())
-            .map_err(|e| AppError::msg(format!("open db: {e}")))?;
-
-        wait_for_sqlite_writer(&mut conn)?;
-        conn.batch_execute(
-            "
-            PRAGMA foreign_keys = ON;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            ",
-        )
-        .map_err(|e| AppError::msg(format!("pragma: {e}")))?;
-
-        conn.run_pending_migrations(MIGRATIONS)
-            .map_err(|e| AppError::msg(format!("migrate: {e}")))?;
-
+        let conn = connect_and_migrate(paths)?;
         let db = Self {
             conn: Mutex::new(conn),
         };
@@ -88,6 +72,35 @@ impl Db {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut conn)
     }
+}
+
+fn connect_and_migrate(paths: &AppPaths) -> AppResult<SqliteConnection> {
+    // Diesel SQLite expects a filesystem path (not a URL).
+    let mut conn = SqliteConnection::establish(paths.db_path.to_str().unwrap_or_default())
+        .map_err(|e| AppError::msg(format!("open db: {e}")))?;
+
+    wait_for_sqlite_writer(&mut conn)?;
+    conn.batch_execute(
+        "
+        PRAGMA foreign_keys = ON;
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        ",
+    )
+    .map_err(|e| AppError::msg(format!("pragma: {e}")))?;
+
+    conn.run_pending_migrations(MIGRATIONS)
+        .map_err(|e| AppError::msg(format!("migrate: {e}")))?;
+    Ok(conn)
+}
+
+/// Brings an existing library up to this version's schema. Does nothing when there is no
+/// library yet, so reading never creates one.
+pub fn migrate_existing(paths: &AppPaths) -> AppResult<()> {
+    if paths.db_path.try_exists()? {
+        connect_and_migrate(paths)?;
+    }
+    Ok(())
 }
 
 /// In-memory database with all migrations, for unit tests.

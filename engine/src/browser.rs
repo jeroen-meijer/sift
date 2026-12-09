@@ -12,7 +12,7 @@ use crate::audio::player::{convert_for_device, source_mtime_ms};
 use crate::db::Db;
 use crate::db::schema::samples;
 use crate::paths::AppPaths;
-pub use crate::samples::{Query as SampleQuery, SampleDto, TagChip, search_tokens};
+pub use crate::samples::{HiddenFilter, Query as SampleQuery, SampleDto, TagChip, search_tokens};
 pub use crate::tags::{TagAssignmentEdit, TagEdit, TagNode};
 pub use crate::undo::SampleEdit;
 
@@ -109,6 +109,8 @@ pub struct BrowserSample {
     pub catalog_source: Option<String>,
     pub availability: String,
     pub missing: i32,
+    pub hidden: i32,
+    pub use_count: i32,
 }
 
 #[derive(Default)]
@@ -119,15 +121,20 @@ pub struct BrowserLibrary {
     pub tags: HashMap<i64, Vec<TagChip>>,
 }
 
-/// Read the index without creating a database or running migrations.
+/// Read the index without creating a database. An existing library is migrated first,
+/// so a library from an older version opens in this one.
 pub fn read_library() -> AppResult<BrowserLibrary> {
-    let paths = AppPaths::locate()?;
+    read_library_at(AppPaths::locate()?)
+}
+
+fn read_library_at(paths: AppPaths) -> AppResult<BrowserLibrary> {
     if !paths.db_path.try_exists()? {
         return Ok(BrowserLibrary {
             peaks_dir: paths.peaks_dir,
             ..BrowserLibrary::default()
         });
     }
+    crate::db::migrate_existing(&paths)?;
     let mut conn = open_read_only(&paths.db_path)?;
     conn.transaction(|conn| {
         Ok(BrowserLibrary {
@@ -139,6 +146,50 @@ pub fn read_library() -> AppResult<BrowserLibrary> {
             tags: crate::samples::tag_chips(conn, None)?,
         })
     })
+}
+
+/// The library file, for showing it in Finder or Explorer.
+pub fn library_file() -> AppResult<PathBuf> {
+    Ok(AppPaths::locate()?.db_path)
+}
+
+/// Renames the library file so the next read starts an empty library. The old file stays in
+/// the same folder under a dated name. Returns its new path.
+pub fn set_library_aside() -> AppResult<PathBuf> {
+    set_library_aside_at(&AppPaths::locate()?, &chrono::Local::now())
+}
+
+fn set_library_aside_at(
+    paths: &AppPaths,
+    now: &chrono::DateTime<chrono::Local>,
+) -> AppResult<PathBuf> {
+    let with_suffix = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let aside = paths.data_dir.join(format!(
+        "library {}.sqlite3",
+        now.format("%Y-%m-%d %H.%M.%S")
+    ));
+    // SQLite pairs `-wal` and `-shm` with the main file by name. Move them first, so a new
+    // library never starts next to an old write-ahead log.
+    let mut moved = Vec::new();
+    for suffix in ["-wal", "-shm", ""] {
+        let from = with_suffix(&paths.db_path, suffix);
+        if !from.try_exists()? {
+            continue;
+        }
+        let to = with_suffix(&aside, suffix);
+        if let Err(error) = std::fs::rename(&from, &to) {
+            for (from, to) in moved.iter().rev() {
+                let _ = std::fs::rename(to, from);
+            }
+            return Err(error.into());
+        }
+        moved.push((from, to));
+    }
+    Ok(aside)
 }
 
 pub fn matching_samples(query: &SampleQuery) -> AppResult<Vec<i32>> {
@@ -306,6 +357,14 @@ impl AnalysisObserver {
         Ok(())
     }
 
+    /// Sets every sample's use count back to zero.
+    pub fn reset_use_counts(&self) -> AppResult<()> {
+        let paths = AppPaths::resolve()?;
+        Db::open(&paths)?.with_conn(crate::samples::reset_all_use_counts)?;
+        self.changed("reset-use-counts", true, &[]);
+        Ok(())
+    }
+
     pub fn edit_folder(&self, edit: FolderEdit) -> AppResult<()> {
         let paths = AppPaths::resolve()?;
         let db = Arc::new(Db::open(&paths)?);
@@ -409,11 +468,21 @@ pub fn read_sample(id: i64) -> AppResult<SampleDto> {
         .ok_or_else(|| AppError::msg("Sample is no longer in the library"))
 }
 
+/// What the library looks like after an edit, undo or redo.
+#[derive(Debug, Default)]
+pub struct HistoryOutcome {
+    pub samples: Vec<SampleDto>,
+    /// Rows were added or removed: reread the library instead of patching rows.
+    pub reload: bool,
+    /// Problems the user should hear about, such as a file that could not be restored.
+    pub notices: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct SampleHistory(crate::undo::UndoStack);
 
 impl SampleHistory {
-    pub fn edit(&mut self, ids: &[i64], edit: SampleEdit) -> AppResult<Vec<SampleDto>> {
+    pub fn edit(&mut self, ids: &[i64], edit: SampleEdit) -> AppResult<HistoryOutcome> {
         self.edit_at(&AppPaths::resolve()?, ids, edit)
     }
 
@@ -422,31 +491,68 @@ impl SampleHistory {
         paths: &AppPaths,
         ids: &[i64],
         edit: SampleEdit,
-    ) -> AppResult<Vec<SampleDto>> {
+    ) -> AppResult<HistoryOutcome> {
         Db::open(paths)?.with_conn(|conn| {
             self.0.edit(conn, ids, edit)?;
-            crate::samples::get_samples(conn, ids)
+            Ok(HistoryOutcome {
+                samples: crate::samples::get_samples(conn, ids)?,
+                ..HistoryOutcome::default()
+            })
         })
     }
 
-    pub fn step(&mut self, redo: bool) -> AppResult<Vec<SampleDto>> {
+    /// Moves the samples' files to the Trash and removes them from the library.
+    pub fn trash(&mut self, ids: &[i64]) -> AppResult<HistoryOutcome> {
+        self.trash_at(&AppPaths::resolve()?, ids)
+    }
+
+    fn trash_at(&mut self, paths: &AppPaths, ids: &[i64]) -> AppResult<HistoryOutcome> {
+        Db::open(paths)?.with_conn(|conn| {
+            let step = self.0.trash(conn, ids)?;
+            HistoryOutcome::after(conn, step)
+        })
+    }
+
+    pub fn step(&mut self, redo: bool) -> AppResult<HistoryOutcome> {
         self.step_at(&AppPaths::resolve()?, redo)
     }
 
-    fn step_at(&mut self, paths: &AppPaths, redo: bool) -> AppResult<Vec<SampleDto>> {
+    fn step_at(&mut self, paths: &AppPaths, redo: bool) -> AppResult<HistoryOutcome> {
         Db::open(paths)?.with_conn(|conn| {
-            let action = if redo {
+            let step = if redo {
                 self.0.redo(conn)?
             } else {
                 self.0.undo(conn)?
             };
-            action.map_or_else(
-                || Ok(Vec::new()),
-                |action| crate::samples::get_samples(conn, &action.samples()),
-            )
+            HistoryOutcome::after(conn, step)
         })
     }
 }
+
+impl HistoryOutcome {
+    fn after(conn: &mut SqliteConnection, step: crate::undo::Step) -> AppResult<Self> {
+        let Some(action) = step.action else {
+            return Ok(Self {
+                notices: step.notices,
+                ..Self::default()
+            });
+        };
+        Ok(Self {
+            samples: crate::samples::get_samples(conn, &action.samples())?,
+            reload: action.changes_rows(),
+            notices: step.notices,
+        })
+    }
+}
+
+/// Counts one more use for each sample, such as a drag into a music program.
+pub fn record_uses(ids: &[i64]) -> AppResult<Vec<SampleDto>> {
+    Db::open(&AppPaths::resolve()?)?.with_conn(|conn| {
+        crate::samples::add_sample_uses(conn, ids)?;
+        crate::samples::get_samples(conn, ids)
+    })
+}
+
 pub fn add_library_folder(path: &Path, progress: impl FnMut(IndexProgress)) -> AppResult<()> {
     let paths = AppPaths::resolve()?;
     add_library_folder_at(&paths, path, progress)
@@ -640,6 +746,49 @@ mod tests {
     use diesel::connection::SimpleConnection;
 
     #[test]
+    fn reading_a_library_from_an_older_version_migrates_it_first() {
+        use diesel_migrations::MigrationHarness;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let paths = AppPaths::for_test(directory.path());
+        let pack = directory.path().join("pack");
+        std::fs::create_dir(&pack).expect("sample folder");
+        std::fs::write(pack.join("kick.wav"), b"fixture file").expect("sample");
+        add_library_folder_at(&paths, &pack, |_| {}).expect("index root");
+        let mut older =
+            SqliteConnection::establish(paths.db_path.to_str().expect("path")).expect("open");
+        older
+            .revert_last_migration(crate::db::MIGRATIONS)
+            .expect("go back one version");
+        drop(older);
+
+        let library = read_library_at(paths).expect("read older library");
+        assert_eq!(library.rows.len(), 1);
+    }
+
+    #[test]
+    fn a_library_set_aside_keeps_its_data_and_the_next_read_starts_empty() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let paths = AppPaths::for_test(directory.path());
+        let pack = directory.path().join("pack");
+        std::fs::create_dir(&pack).expect("sample folder");
+        std::fs::write(pack.join("kick.wav"), b"fixture file").expect("sample");
+        add_library_folder_at(&paths, &pack, |_| {}).expect("index root");
+
+        let now = chrono::Local::now();
+        let aside = set_library_aside_at(&paths, &now).expect("set aside");
+        assert!(!paths.db_path.exists());
+        let mut old = open_read_only(&aside).expect("open old library");
+        let kept = samples::table
+            .count()
+            .get_result::<i64>(&mut old)
+            .expect("count");
+        assert_eq!(kept, 1);
+        let fresh = read_library_at(AppPaths::for_test(directory.path())).expect("read");
+        assert!(fresh.rows.is_empty());
+    }
+
+    #[test]
     fn bulk_metadata_rolls_back_on_error_and_undoes_in_one_step() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = AppPaths::for_test(directory.path());
@@ -677,18 +826,26 @@ mod tests {
             history
                 .step_at(&paths, false)
                 .expect("undo empty history")
+                .samples
                 .is_empty()
         );
 
         let edited = history
             .edit_at(&paths, &ids, SampleEdit::Favorite(true))
-            .expect("favorite selection");
+            .expect("favorite selection")
+            .samples;
         assert_eq!(edited.len(), 2);
         assert!(edited.iter().all(|sample| sample.favorite));
-        let undone = history.step_at(&paths, false).expect("undo favorites");
+        let undone = history
+            .step_at(&paths, false)
+            .expect("undo favorites")
+            .samples;
         assert_eq!(undone.len(), 2);
         assert!(undone.iter().all(|sample| !sample.favorite));
-        let redone = history.step_at(&paths, true).expect("redo favorites");
+        let redone = history
+            .step_at(&paths, true)
+            .expect("redo favorites")
+            .samples;
         assert_eq!(redone.len(), 2);
         assert!(redone.iter().all(|sample| sample.favorite));
     }

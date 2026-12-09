@@ -47,5 +47,7 @@ Add a sample folder, then browse and play.
 
 On macOS, run `just screenshot` to refresh the README screenshot. See [the screenshot recipe](docs/reference/testing.md#readme-screenshot).
 
+Run `just screenshot-gallery` to capture a [gallery of Sift’s views and controls](docs/reference/testing.md#screenshot-gallery).
+
 Lint, test, release, and contributor conventions: [AGENTS.md](AGENTS.md).
 Docs map for agents and maintainers: [docs/README.md](docs/README.md).

@@ -23,7 +23,17 @@ pub struct NewRoot<'a> {
     pub label: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, Queryable, Selectable, Identifiable, AsChangeset)]
+#[derive(
+    Debug,
+    Clone,
+    Queryable,
+    Selectable,
+    Identifiable,
+    AsChangeset,
+    Insertable,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 #[diesel(table_name = samples)]
 #[allow(
     clippy::struct_field_names,
@@ -62,6 +72,8 @@ pub struct Sample {
     pub sample_type_source: Option<String>,
     pub date_added_ms: Option<i64>,
     pub date_created_ms: Option<i64>,
+    pub hidden: i32,
+    pub use_count: i32,
 }
 
 #[derive(Debug, Insertable)]

@@ -43,6 +43,7 @@ pub enum Column {
     Added,
     Created,
     Time,
+    Uses,
     Tags,
     Folder,
 }
@@ -58,10 +59,11 @@ impl Column {
             Self::Added => "date_added",
             Self::Created => "date_created",
             Self::Time => "duration",
+            Self::Uses => "uses",
         }
     }
 
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Name,
         Self::Source,
         Self::Type,
@@ -69,6 +71,7 @@ impl Column {
         Self::Key,
         Self::Wave,
         Self::Time,
+        Self::Uses,
         Self::Tags,
         Self::Added,
         Self::Created,
@@ -87,6 +90,26 @@ impl Column {
             Self::Added => "Date added",
             Self::Created => "Date created",
             Self::Time => "Time",
+            Self::Uses => "Uses",
+        }
+    }
+
+    /// What the column shows, in the Columns menu.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Name => "The file name. Always shown.",
+            Self::Source => "Marks samples that came from Splice.",
+            Self::Type => "Loop or one-shot.",
+            Self::Bpm => "Tempo, detected or set by you.",
+            Self::Key => "Musical key, detected or set by you.",
+            Self::Wave => "The sound's shape. Click to play from a point.",
+            Self::Added if cfg!(target_os = "macos") => "When the file arrived in its folder.",
+            Self::Added => "Only available on macOS.",
+            Self::Created => "When the file was made.",
+            Self::Time => "Length of the sample.",
+            Self::Uses => "Times you dragged it into another program.",
+            Self::Tags => "Your tags on the sample.",
+            Self::Folder => "The folder the file is in.",
         }
     }
 
@@ -113,6 +136,7 @@ impl Column {
                 }
             }
             Self::Time => 70.,
+            Self::Uses => 58.,
             Self::Tags => 210.,
             Self::Added | Self::Created => 110.,
             Self::Folder => 135.,
@@ -132,6 +156,7 @@ impl Column {
                 }
             }
             Self::Time => 62.,
+            Self::Uses => 44.,
             Self::Tags => 96.,
             Self::Added | Self::Created => 72.,
             Self::Folder => 90.,
@@ -209,6 +234,8 @@ impl Library {
         sample.row.sample_type = changes.sample_type;
         sample.row.duration_ms = changes.duration_ms;
         sample.row.favorite = i32::from(changes.favorite);
+        sample.row.hidden = i32::from(changes.hidden);
+        sample.row.use_count = i32::try_from(changes.use_count).unwrap_or(i32::MAX);
         sample.row.catalog_source = changes.catalog_source;
         sample.tags = changes.tags;
         Some(index)

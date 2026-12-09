@@ -31,6 +31,7 @@ dist-ssr
 
 # Local scratch
 tmp/
+/screenshots/
 
 # Local sample libraries (not shipped; may contain third-party audio)
 example_samples/

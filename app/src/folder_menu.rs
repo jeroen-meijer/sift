@@ -15,7 +15,14 @@ pub enum Action {
 }
 
 pub fn show(anchor: &Response, folder: &FolderNode, expanded: Option<bool>) -> Option<Action> {
-    egui::Popup::context_menu(anchor)
+    let popup = egui::Popup::context_menu(anchor);
+    #[cfg(feature = "screenshot")]
+    let popup = if folder.is_root && crate::screenshot::is(&anchor.ctx, "folder-menu") {
+        popup.open(true).at_position(anchor.rect.center())
+    } else {
+        popup
+    };
+    popup
         .show_animated(|ui| {
             let action = menu_actions(ui, folder, expanded);
             if action.is_some() {

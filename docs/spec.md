@@ -120,6 +120,8 @@ Priority: Must · Should · Open · Later
 - Should: When multiple roots exist, show which root a folder belongs to.
 - Must: Default ignore list for scanning (e.g. `.git`, `node_modules`, common OS junk).
 - Must: Ignore list editable in settings.
+- Must: Send sample files to the system Trash or Recycle Bin. Confirm when moving multiple samples, with a three-second delay before the confirmation button becomes available.
+- Must: Allow undo and redo for hiding and unhiding samples, resetting use counts, and moving samples to the Trash during the current session.
 
 ### 4.2 Sample list
 
@@ -134,6 +136,7 @@ Priority: Must · Should · Open · Later
 - Should: Lazy/downsample waveforms so large result sets stay usable. Peakfile format and renderer are an engineering choice.
 - Must: Multi-select like Finder/Explorer: Shift = range; ⌘ (macOS) / Ctrl (Windows) = additive toggle.
 - Must: Drag multi-selection as multiple full files when the drop target accepts them.
+- Must: Count successful drops, including waveform clips, against the source samples. Offer a sortable Uses column, a reset in the sample menu, and a reset for all samples in Settings → Library.
 - Must: Context menu starts with Open, and includes all of:
   - Open (first): open with the OS default app for that file type
   - Favorite / unfavorite
@@ -147,9 +150,12 @@ Priority: Must · Should · Open · Later
   - Copy filename
   - Re-analyze (normal, forced)
   - Custom analysis…
+  - Hide / unhide
+  - Move to Trash
 - Should: Menu chrome/grouping is design's; the items above are required for v1.
 - Out of v1 for this menu: clear/reset waveform selection.
 - Must: Sort is user-changeable and persists (active column + direction, or default).
+- Must: Offer a shuffle that keeps the order of matching samples as the query changes. Reshuffle with the dice button, or end the shuffle by clearing it or choosing a sort column.
 - Must: Default sort: Name A-Z (no column-sort indicator beyond that default).
 - Must: Clicking a sortable column header cycles: ascending (arrow down) → descending (arrow up) → clear (back to default Name A-Z). One active sort column at a time.
 - Must: Sortable columns include at least: name, type, BPM, key, and date added/discovered. Waveform column is not sortable. Favorite may be sortable (favorites first / non-favorites first) if cheap.
@@ -283,6 +289,7 @@ Drag origin decides the payload:
 - Must: Short typed triggers (`#`, `b:`/`bpm:`, `k:`/`key:`, `f:`/`freq:`, `t:`/`tag:`, `type:`) that open visual editors. Paste/Enter parse the canonical form. Nobody has to learn syntax to use the editors.
 - Must: Filter by frequency range. Has content accepts a meaningful contribution inside the range. Only in band also rejects meaningful energy outside the range, including short transients. Show the distribution across the current scope and other filters and support dragging to select a band. Build spectra for existing local samples in the background without rerunning creative metadata analysis for previously analyzed files.
 - Must: Filter by loop or one-shot from Filters or the typed Type trigger.
+- Must: Exclude hidden samples from results by default. Allow showing or isolating hidden samples from Filters or with the `hidden:` trigger.
 - Should: Find similar from the sample context menu (BPM ±3 and exact key).
 - Later: Saved searches (persist the canonical typed form). Smart/auto-updating collections can wait for that pass or after.
 

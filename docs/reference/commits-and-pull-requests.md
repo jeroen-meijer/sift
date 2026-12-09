@@ -10,7 +10,7 @@ This repo has no `develop` trunk and no required `feature/` / `release/` / `hotf
 
 Before a release, add an `## X.Y.Z` heading to [RELEASE_NOTES.md](../../RELEASE_NOTES.md). Follow it with one or two sentences about the changes users are most likely to care about. Then use `## Features`, `## Changes`, and `## Fixes`, in that order. Leave out sections with no relevant entries. Write each bullet as a short sentence about what users can do, what works differently, or what problem was fixed. Combine related PRs and include any upgrade steps users need. Keep tooling and CI details in the changelog.
 
-Agents can draft the notes in `RELEASE_NOTES.md`. Read the existing notes for style and follow the current developer’s writing rules when available. Check claims against what will ship and use `/humanize` or its checks to keep the draft clear and accurate. Give the developer the draft to edit.
+Before writing the first draft, read the two most recent published entries in [RELEASE_NOTES.md](../../RELEASE_NOTES.md). Use them as examples for the opening, tone, and level of detail. Follow the developer’s writing rules when available, check each claim against what will ship, and run `/humanize` or its checks. Give the developer the draft to edit.
 
 After the developer edits the notes, fix grammar, spelling, and missing words if needed. Compare the draft with what will ship. Point out inaccurate or misleading claims, any missing features, changes, or fixes that users would notice, and any wording suggestions separately. The developer has the final say on wording and what to include. Wait for their approval before preparing or publishing the release.
 
