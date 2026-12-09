@@ -14,6 +14,7 @@ use crate::waveform;
 
 const HEADER_HEIGHT: f32 = 34.;
 const ROW_SCROLL_ID: &str = "sample rows";
+const HIDDEN_OPACITY: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RowDensity {
@@ -109,6 +110,7 @@ impl Default for ColumnLayout {
                     Column::Folder,
                     Column::Added,
                     Column::Created,
+                    Column::Uses,
                 ]),
                 widths: BTreeMap::new(),
             },
@@ -120,6 +122,7 @@ impl Default for ColumnLayout {
                     Column::Key,
                     Column::Added,
                     Column::Created,
+                    Column::Uses,
                     Column::Tags,
                     Column::Folder,
                 ]),
@@ -187,6 +190,8 @@ impl ColumnLayout {
     }
 }
 
+const COLUMNS_MENU_WIDTH: f32 = 300.;
+
 struct Columns {
     cells: Vec<(Column, Rect)>,
 }
@@ -243,7 +248,8 @@ pub struct Table<'a> {
     pub matches: &'a [usize],
     pub selected: Option<usize>,
     pub selected_ids: &'a BTreeSet<i32>,
-    pub sort: (Column, bool),
+    /// The sorted column and whether it sorts descending. `None` while results are shuffled.
+    pub sort: Option<(Column, bool)>,
     pub position: f64,
     pub playing: bool,
     pub hover_preview: bool,
@@ -366,8 +372,10 @@ impl Table<'_> {
         });
         for &(column, rect) in &columns.cells {
             let mut label = column.label().to_owned();
-            if column == self.sort.0 {
-                label.push_str(if self.sort.1 { " ↓" } else { " ↑" });
+            if let Some((sorted, descending)) = self.sort
+                && column == sorted
+            {
+                label.push_str(if descending { " ↓" } else { " ↑" });
             }
             let label_rect = rect.shrink2(vec2(5., 0.));
             chrome::fitted_heading(ui.painter(), label_rect, &label, 12., colors.muted);
@@ -428,22 +436,33 @@ impl Table<'_> {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
         }
-        egui::Popup::context_menu(&header_menu)
+        let popup = egui::Popup::context_menu(&header_menu);
+        #[cfg(feature = "screenshot")]
+        let popup = if crate::screenshot::is(ui.ctx(), "columns") {
+            popup.open(true).at_position(header_menu.rect.center())
+        } else {
+            popup
+        };
+        popup
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_animated(|ui| {
+                ui.set_width(COLUMNS_MENU_WIDTH);
                 chrome::heading_label(ui, "Columns", 13.);
                 ui.add_space(5.);
                 let prefs = layout.preferences_mut(self.compact);
-                for column in Column::ALL
-                    .into_iter()
-                    .filter(|column| *column != Column::Name)
-                {
-                    let mut visible = !prefs.hidden.contains(&column);
-                    if ui.checkbox(&mut visible, column.label()).changed() {
+                for column in Column::ALL {
+                    let visible = !prefs.hidden.contains(&column);
+                    if chrome::check_row(
+                        ui,
+                        column.label(),
+                        column.description(),
+                        visible,
+                        column != Column::Name,
+                    ) {
                         if visible {
-                            prefs.hidden.remove(&column);
-                        } else {
                             prefs.hidden.insert(column);
+                        } else {
+                            prefs.hidden.remove(&column);
                         }
                     }
                 }
@@ -514,7 +533,11 @@ impl Table<'_> {
                                     &sample.row.filename,
                                 )
                             });
-                            let p = ui.painter().clone();
+                            let hidden = sample.row.hidden != 0;
+                            let mut p = ui.painter().clone();
+                            if hidden {
+                                p.multiply_opacity(HIDDEN_OPACITY);
+                            }
                             let fill = if selected || focused {
                                 Some(colors.selected)
                             } else if response.hovered() {
@@ -681,6 +704,9 @@ impl Table<'_> {
                                                     .max_rect(bounds),
                                             );
                                             pill.set_clip_rect(bounds.intersect(ui.clip_rect()));
+                                            if hidden {
+                                                pill.multiply_opacity(HIDDEN_OPACITY);
+                                            }
                                             let color = crate::tag_manager::tag_color(
                                                 colors,
                                                 &tag.path,
@@ -694,6 +720,10 @@ impl Table<'_> {
                                         }
                                         continue;
                                     }
+                                    Column::Uses => match row_data.use_count {
+                                        0 => "-".into(),
+                                        count => count.to_string(),
+                                    },
                                     Column::Added => sample.added.clone(),
                                     Column::Created => sample.created.clone(),
                                     Column::Time => row_data.duration_ms.map_or_else(
@@ -832,13 +862,23 @@ impl Table<'_> {
                             } else {
                                 colors.hairline
                             };
-                            chrome::icon(
-                                ui.painter(),
-                                star_rect.center(),
-                                Icon::Star,
-                                ink,
-                                favorite,
-                            );
+                            if hidden && !favorite && !star_response.hovered() {
+                                chrome::icon(
+                                    ui.painter(),
+                                    star_rect.center(),
+                                    Icon::EyeOff,
+                                    colors.dim,
+                                    false,
+                                );
+                            } else {
+                                chrome::icon(
+                                    ui.painter(),
+                                    star_rect.center(),
+                                    Icon::Star,
+                                    ink,
+                                    favorite,
+                                );
+                            }
                             if star_response.clicked() {
                                 action = Some(TableAction::Favorite(index));
                             }

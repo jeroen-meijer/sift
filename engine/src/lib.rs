@@ -15,9 +15,11 @@ mod paths;
 #[cfg(test)]
 mod perf_budgets;
 pub mod profile_log;
+mod sample_trash;
 mod samples;
 mod splice;
 mod tags;
+mod trash;
 mod undo;
 mod watch;
 

@@ -1,5 +1,9 @@
 # Sift design
 
+## Library curation (hide, delete, use count, shuffle)
+
+Design for hiding samples, deleting files to the Trash, a drag-out use count and a shuffle button. Start with [design.md](library-curation/design.md). The clickable prototype is [library-curation/prototype/index.html](library-curation/prototype/index.html). Research and brief are next to it. Screenshots of every state are in [library-curation/screenshots/](library-curation/screenshots/).
+
 ## Archived v1 design
 
 - Zip: `Sift sample manager.zip` (Claude Design export, 2026-09-22)

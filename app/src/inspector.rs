@@ -249,7 +249,10 @@ impl Inspector {
                         _ => unknown,
                     };
                     let kind = field(ui, "Type", current_type);
-                    egui::Popup::menu(&kind).show_animated(|ui| {
+                    let popup = egui::Popup::menu(&kind);
+                    #[cfg(feature = "screenshot")]
+                    let popup = crate::screenshot::open_popup(popup, ui.ctx(), "inspector-type");
+                    popup.show_animated(|ui| {
                         if let Some(edit) = type_menu(ui, sample.sample_type.as_deref()) {
                             action = Some(edit);
                             ui.close();
@@ -315,7 +318,10 @@ impl Inspector {
                     if add.clicked() {
                         self.draft.tag.clear();
                     }
-                    egui::Popup::menu(&add)
+                    let popup = egui::Popup::menu(&add);
+                    #[cfg(feature = "screenshot")]
+                    let popup = crate::screenshot::open_popup(popup, ui.ctx(), "inspector-tags");
+                    popup
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show_animated(|ui| {
                             let input = chrome::text_field(

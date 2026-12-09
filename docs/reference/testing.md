@@ -29,3 +29,9 @@ Use the actual operating system to verify the app bundle, title bar, audio devic
 Run `just screenshot` from a logged-in macOS desktop with the Xcode Command Line Tools and Bun installed. The recipe builds Sift with a capture-only feature, generates synthetic WAVs in a temporary library, waits for analysis and waveforms to finish, and captures only the Sift window. Give your terminal Screen Recording permission if macOS asks, then rerun the recipe.
 
 Review `assets/screenshot.png` before committing a refresh. Use `just screenshot /tmp/sift-preview.png` to preview a capture without replacing the README image.
+
+## Screenshot gallery
+
+Run `just screenshot-gallery` on macOS to capture the current checkout into the git-ignored `screenshots/` directory. Open `screenshots/README.md` for the index, or share individual PNGs. Main views show the full window. Settings, dialogs, and filter cards are cropped to their UI. The gallery uses a disposable library and example data for the available-update screen. It leaves the README screenshot and your own sample library alone.
+
+To check one view or popup, run `just screenshot-scene <scene>`, for example `just screenshot-scene columns`. It writes `target/screenshot-scene.png`, or the path you pass as a second argument. An unknown scene name prints the list of scenes.

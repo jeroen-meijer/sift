@@ -52,6 +52,17 @@ pub struct SampleDto {
     pub sample_type_source: Option<String>,
     pub date_added_ms: Option<i64>,
     pub date_created_ms: Option<i64>,
+    pub hidden: bool,
+    pub use_count: i64,
+}
+
+/// Which hidden samples a search shows.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum HiddenFilter {
+    #[default]
+    Hide,
+    Show,
+    Only,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -85,6 +96,12 @@ pub struct Query {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
     pub frequency: Option<FrequencyFilter>,
+    #[serde(default)]
+    pub hidden: HiddenFilter,
+    /// Orders results by a stable hash of this seed and the sample id, so a
+    /// narrower search keeps the relative order of the wider one.
+    #[serde(default)]
+    pub shuffle_seed: Option<u32>,
 }
 
 fn sample_to_dto(s: Sample) -> SampleDto {
@@ -115,7 +132,21 @@ fn sample_to_dto(s: Sample) -> SampleDto {
         sample_type_source: s.sample_type_source,
         date_added_ms: s.date_added_ms,
         date_created_ms: s.date_created_ms,
+        hidden: s.hidden != 0,
+        use_count: i64::from(s.use_count),
     }
+}
+
+fn shuffle_sql(seed: u32) -> String {
+    // SQLite has no XOR operator: a ^ b == (a | b) - (a & b).
+    fn xor_shift(value: &str, shift: u32) -> String {
+        format!("(({value} | ({value} >> {shift})) - ({value} & ({value} >> {shift})))")
+    }
+    let mixed = format!("((id * 2654435761 + {seed} * 7919) & 2147483647)");
+    let mixed = xor_shift(&mixed, 15);
+    let mixed = format!("(({mixed} * 2246822519) & 2147483647)");
+    let mixed = xor_shift(&mixed, 13);
+    format!("{mixed} ASC, id ASC")
 }
 
 fn order_sql(sort_column: &str, sort_direction: &str) -> &'static str {
@@ -188,6 +219,13 @@ fn order_sql(sort_column: &str, sort_direction: &str) -> &'static str {
                 "parent_path COLLATE NOCASE DESC"
             } else {
                 "parent_path COLLATE NOCASE ASC"
+            }
+        }
+        "uses" => {
+            if desc {
+                "use_count DESC, filename COLLATE NOCASE ASC"
+            } else {
+                "use_count ASC, filename COLLATE NOCASE ASC"
             }
         }
         "favorite" => {
@@ -381,8 +419,17 @@ fn filtered_samples(query: &Query) -> crate::db::schema::samples::BoxedQuery<'_,
         q = q.filter(samples_dsl::favorite.eq(1));
     }
 
-    let order = order_sql(&query.sort_column, &query.sort_direction);
-    q = q.order(sql::<Text>(order));
+    match query.hidden {
+        HiddenFilter::Hide => q = q.filter(samples_dsl::hidden.eq(0)),
+        HiddenFilter::Only => q = q.filter(samples_dsl::hidden.eq(1)),
+        HiddenFilter::Show => {}
+    }
+
+    let order = query.shuffle_seed.map_or_else(
+        || order_sql(&query.sort_column, &query.sort_direction).to_owned(),
+        shuffle_sql,
+    );
+    q = q.order(sql::<Text>(&order));
 
     if let Some(limit) = query.limit {
         q = q.limit(limit);
@@ -625,6 +672,42 @@ fn relative_of(key: &str) -> Option<String> {
     } else {
         format!("{spelling}m")
     })
+}
+
+pub fn set_sample_hidden(conn: &mut SqliteConnection, id: i64, hidden: bool) -> AppResult<()> {
+    let n = diesel::update(samples_dsl::samples.find(id_from_i64(id)?))
+        .set(samples_dsl::hidden.eq(i32::from(hidden)))
+        .execute(conn)?;
+    if n == 0 {
+        return Err(AppError::msg("Sample is no longer in the library."));
+    }
+    Ok(())
+}
+
+pub fn set_sample_use_count(conn: &mut SqliteConnection, id: i64, count: i64) -> AppResult<()> {
+    let count = i32::try_from(count.max(0)).unwrap_or(i32::MAX);
+    let n = diesel::update(samples_dsl::samples.find(id_from_i64(id)?))
+        .set(samples_dsl::use_count.eq(count))
+        .execute(conn)?;
+    if n == 0 {
+        return Err(AppError::msg("Sample is no longer in the library."));
+    }
+    Ok(())
+}
+
+pub fn reset_all_use_counts(conn: &mut SqliteConnection) -> AppResult<()> {
+    diesel::update(samples_dsl::samples)
+        .set(samples_dsl::use_count.eq(0))
+        .execute(conn)?;
+    Ok(())
+}
+
+pub fn add_sample_uses(conn: &mut SqliteConnection, ids: &[i64]) -> AppResult<()> {
+    let ids: Vec<i32> = ids.iter().filter_map(|&id| id_from_i64(id).ok()).collect();
+    diesel::update(samples_dsl::samples.filter(samples_dsl::id.eq_any(ids)))
+        .set(samples_dsl::use_count.eq(sql::<diesel::sql_types::Integer>("use_count + 1")))
+        .execute(conn)?;
+    Ok(())
 }
 
 pub fn set_sample_favorite(conn: &mut SqliteConnection, id: i64, favorite: bool) -> AppResult<()> {
@@ -1039,6 +1122,8 @@ pub struct SampleMetaSnapshot {
     pub key_source: Option<String>,
     pub sample_type: Option<String>,
     pub sample_type_source: Option<String>,
+    pub hidden: bool,
+    pub use_count: i64,
 }
 
 pub fn sample_meta_snapshot_full(
@@ -1055,6 +1140,8 @@ pub fn sample_meta_snapshot_full(
             samples_dsl::key_source,
             samples_dsl::sample_type,
             samples_dsl::sample_type_source,
+            samples_dsl::hidden,
+            samples_dsl::use_count,
         ))
         .first::<(
             i32,
@@ -1064,9 +1151,21 @@ pub fn sample_meta_snapshot_full(
             Option<String>,
             Option<String>,
             Option<String>,
+            i32,
+            i32,
         )>(conn)
         .map(
-            |(fav, bpm, bpm_source, key, key_source, sample_type, sample_type_source)| {
+            |(
+                fav,
+                bpm,
+                bpm_source,
+                key,
+                key_source,
+                sample_type,
+                sample_type_source,
+                hidden,
+                use_count,
+            )| {
                 SampleMetaSnapshot {
                     favorite: fav != 0,
                     bpm,
@@ -1075,6 +1174,8 @@ pub fn sample_meta_snapshot_full(
                     key_source,
                     sample_type,
                     sample_type_source,
+                    hidden: hidden != 0,
+                    use_count: i64::from(use_count),
                 }
             },
         )
@@ -1338,5 +1439,109 @@ mod tests {
                 "gb.wav".to_string()
             ]
         );
+    }
+
+    fn seed_named(conn: &mut SqliteConnection, count: usize) -> Vec<i32> {
+        diesel::insert_into(roots_dsl::roots)
+            .values((roots_dsl::path.eq("/lib"), roots_dsl::label.eq("lib")))
+            .execute(conn)
+            .unwrap();
+        let root_id: i32 = roots_dsl::roots.select(roots_dsl::id).first(conn).unwrap();
+        for n in 0..count {
+            let name = format!("s{n:02}.wav");
+            diesel::insert_into(samples_dsl::samples)
+                .values((
+                    samples_dsl::root_id.eq(root_id),
+                    samples_dsl::path.eq(format!("/lib/{name}")),
+                    samples_dsl::filename.eq(name),
+                    samples_dsl::parent_path.eq("/lib"),
+                    samples_dsl::extension.eq("wav"),
+                ))
+                .execute(conn)
+                .unwrap();
+        }
+        matching_sample_ids(conn, &Query::default()).unwrap()
+    }
+
+    #[test]
+    fn hidden_samples_follow_the_hidden_filter() {
+        let mut conn = crate::db::test_conn();
+        let ids = seed(&mut conn);
+        set_sample_hidden(&mut conn, ids[1], true).unwrap();
+        let find = |conn: &mut SqliteConnection, hidden| {
+            matching_sample_ids(
+                conn,
+                &Query {
+                    hidden,
+                    ..Query::default()
+                },
+            )
+            .unwrap()
+            .len()
+        };
+        assert_eq!(find(&mut conn, HiddenFilter::Hide), 2);
+        assert_eq!(find(&mut conn, HiddenFilter::Show), 3);
+        assert_eq!(find(&mut conn, HiddenFilter::Only), 1);
+    }
+
+    #[test]
+    fn shuffle_keeps_its_order_when_a_search_narrows_the_results() {
+        let mut conn = crate::db::test_conn();
+        let all = seed_named(&mut conn, 40);
+        let shuffled = |conn: &mut SqliteConnection, seed, text: Option<&str>| {
+            matching_sample_ids(
+                conn,
+                &Query {
+                    text: text.map(str::to_owned),
+                    shuffle_seed: Some(seed),
+                    ..Query::default()
+                },
+            )
+            .unwrap()
+        };
+        let wide = shuffled(&mut conn, 7, None);
+        assert_ne!(wide, all, "the shuffle must change the order");
+        assert_eq!(wide, shuffled(&mut conn, 7, None), "a seed is repeatable");
+        let narrow = shuffled(&mut conn, 7, Some("s1"));
+        let expected: Vec<i32> = wide
+            .iter()
+            .copied()
+            .filter(|id| narrow.contains(id))
+            .collect();
+        assert_eq!(narrow.len(), 10);
+        assert_eq!(narrow, expected);
+
+        let other = shuffled(&mut conn, 8, None);
+        assert_ne!(other, wide, "a new seed gives a new order");
+        let rotated = (0..other.len()).any(|shift| {
+            let mut turned = wide.clone();
+            turned.rotate_left(shift);
+            turned == other
+        });
+        assert!(!rotated, "a new seed must not just rotate the old order");
+    }
+
+    #[test]
+    fn uses_sort_puts_the_most_used_samples_first() {
+        let mut conn = crate::db::test_conn();
+        let ids = seed(&mut conn);
+        add_sample_uses(&mut conn, &[ids[2], ids[1]]).unwrap();
+        add_sample_uses(&mut conn, &[ids[2]]).unwrap();
+        let order = |conn: &mut SqliteConnection, direction: &str| {
+            matching_sample_ids(
+                conn,
+                &Query {
+                    sort_column: "uses".into(),
+                    sort_direction: direction.into(),
+                    ..Query::default()
+                },
+            )
+            .unwrap()
+        };
+        let most_used = order(&mut conn, "desc");
+        assert_eq!(most_used.first().copied().map(id_to_i64), Some(ids[2]));
+        assert_eq!(order(&mut conn, "asc").last(), most_used.first());
+        set_sample_use_count(&mut conn, ids[2], 0).unwrap();
+        assert_eq!(get_sample(&mut conn, ids[2]).unwrap().unwrap().use_count, 0);
     }
 }

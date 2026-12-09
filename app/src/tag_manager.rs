@@ -95,6 +95,20 @@ impl TagManager {
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> ManagerAction {
+        #[cfg(feature = "screenshot")]
+        if matches!(
+            crate::screenshot::scene(ctx),
+            Some("tag-manager" | "tag-parent" | "delete-tag")
+        ) && self.selected.is_none()
+            && let Some(id) = self
+                .tags
+                .iter()
+                .find(|tag| tag.name == "Drums")
+                .map(|tag| tag.id)
+        {
+            self.pick(Some(id));
+            self.confirm_delete = crate::screenshot::is(ctx, "delete-tag");
+        }
         let colors = chrome::palette(ctx);
         let width = (ctx.content_rect().width() - 48.).clamp(340., 790.);
         let body_height = (ctx.content_rect().height() - 144.).clamp(250., 490.);
@@ -472,7 +486,10 @@ impl TagManager {
         if button.clicked() {
             self.parent_search.clear();
         }
-        egui::Popup::menu(&button)
+        let popup = egui::Popup::menu(&button);
+        #[cfg(feature = "screenshot")]
+        let popup = crate::screenshot::open_popup(popup, ui.ctx(), "tag-parent");
+        popup
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_animated(|ui| {
                 ui.set_width(control.width().min(300.));

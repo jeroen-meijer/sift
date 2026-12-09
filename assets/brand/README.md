@@ -1,8 +1,8 @@
 # Brand icons
 
-The platform bundles use `Assets.car`, `icon.icns`, and `icon.ico`. The app uses `icon.png` for window icons and `32x32.png` for file drags.
+The macOS bundle uses `Assets.car`, compiled from `AppIcon.icon/`, and `icon.icns` for macOS versions before 26. Windows uses `icon.ico`. On Windows and Linux the app uses `icon.png` as its window icon. On macOS it sets no window icon, so the Dock shows the bundle icon whether or not Sift is running. File drags use `32x32.png`.
 
-Original artwork lives in `tile.svg`, `macos-1024.svg`, `AppIcon.icon/`, and `layers/`. The light and dark lockups are used in the root README.
+`AppIcon.icon/` is the source for the macOS icon. Its background gradient and glow match `tile.svg`, the full-bleed artwork for `icon.ico`, `icon.png` and `32x32.png`. macOS applies its own icon shape, size and shadow to `AppIcon.icon/`. Do not draw corners or padding into its layers. The light and dark lockups are used in the root README.
 
 ## Regenerate icons
 
@@ -20,7 +20,7 @@ done
 find assets/brand -name '*.png' -print0 | xargs -0 bunx oxipng -o 3 --strip safe
 ```
 
-Export `icon.icns` from the Mac artwork. Export `icon.ico`, `icon.png`, and `32x32.png` from the full-bleed tile.
+After you compile `Assets.car` (below), run `just render-app-icon` to render `icon.icns` and `macos-1024.png` from it, so older macOS and the README lockups show the same icon. Export `icon.ico`, `icon.png`, and `32x32.png` from the full-bleed tile.
 
 After editing `AppIcon.icon/`, recompile and commit `assets/brand/Assets.car`:
 

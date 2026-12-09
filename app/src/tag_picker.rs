@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, RichText, vec2};
+use eframe::egui::{self, Rect, RichText, vec2};
 use sift_engine::browser::{SampleEdit, TagAssignmentEdit, TagNode, read_tags};
 
 use crate::chrome::{self, ButtonStyle, ChromeButton};
-use crate::edits::{Edit, Edits};
+use crate::edits::{Edit, EditSender};
 use crate::library::Sample;
 use crate::tag_manager::tag_color;
 use crate::worker::Worker;
@@ -48,7 +48,7 @@ impl TagPicker {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, edits: &mut Edits) -> bool {
+    pub fn show(&mut self, ctx: &egui::Context, edits: &EditSender) -> bool {
         if let Some(result) = self.load.poll() {
             match result {
                 Ok(tags) => self.tags = tags,
@@ -89,6 +89,7 @@ impl TagPicker {
                     let needle = self.query.trim().to_lowercase();
                     egui::ScrollArea::vertical()
                         .max_height(280.)
+                        .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.add_enabled_ui(self.pending.is_none(), |ui| {
                                 let rows = TagRows {
@@ -124,7 +125,8 @@ impl TagPicker {
                                 },
                             )
                             .inner;
-                        if apply.clicked() {
+                        let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        if apply.clicked() || (enter && apply.enabled()) {
                             let changes = self
                                 .draft
                                 .iter()
@@ -191,6 +193,17 @@ impl TagRows<'_> {
                 let colors = chrome::palette(ui.ctx());
                 let ink = tag_color(colors, &node.path, inherited);
                 ui.push_id(node.id, |ui| {
+                    let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 28.));
+                    let row_response = ui
+                        .interact(row, ui.scope_id().with("row"), egui::Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if row_response.hovered() {
+                        ui.painter().rect_filled(row, 5., colors.hover);
+                    }
+                    let mut toggled = row_response.clicked();
+                    if toggled {
+                        checked = !checked;
+                    }
                     ui.horizontal(|ui| {
                         let indent = if self.needle.is_empty() {
                             depth as f32 * 14.
@@ -207,13 +220,16 @@ impl TagRows<'_> {
                             )
                             .changed()
                         {
-                            if Some(checked) == original {
-                                draft.remove(&node.id);
-                            } else {
-                                draft.insert(node.id, checked);
-                            }
+                            toggled = true;
                         }
                     });
+                    if toggled {
+                        if Some(checked) == original {
+                            draft.remove(&node.id);
+                        } else {
+                            draft.insert(node.id, checked);
+                        }
+                    }
                 });
             }
             self.show(ui, &node.children, depth + 1, inherited, draft);

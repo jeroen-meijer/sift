@@ -17,6 +17,21 @@ run:
 screenshot output="assets/screenshot.png":
     bash tool/screenshot.sh "$1"
 
+# Render icon.icns and macos-1024.png from the compiled macOS icon catalog.
+[macos]
+render-app-icon:
+    bash tool/render-app-icon.sh
+
+# Capture one view or popup on macOS, for example `just screenshot-scene columns`.
+[macos]
+screenshot-scene scene output="target/screenshot-scene.png":
+    bash tool/screenshot.sh --scene "{{scene}}" "{{output}}"
+
+# Capture the app's views, settings, and popups on macOS.
+[macos]
+screenshot-gallery:
+    bash tool/screenshot.sh --gallery screenshots
+
 # Format the Rust workspace.
 fmt:
     cargo fmt --all

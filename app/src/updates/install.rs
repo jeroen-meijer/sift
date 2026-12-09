@@ -31,6 +31,16 @@ pub(super) struct Package {
 }
 
 impl Package {
+    #[cfg(feature = "screenshot")]
+    pub(super) fn screenshot_fixture() -> Self {
+        Self {
+            tag: "sample".into(),
+            url: "http://127.0.0.1:9".into(),
+            digest: String::new(),
+            size: 0,
+        }
+    }
+
     pub fn from_assets(assets: &[Asset], tag: &str) -> Option<Self> {
         let name = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "Sift_macOS_aarch64.dmg",

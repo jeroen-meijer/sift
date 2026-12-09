@@ -247,6 +247,8 @@ impl PopupMotion for egui::Popup<'_> {
     ) -> Option<egui::InnerResponse<R>> {
         let anchor = self.get_anchor_rect();
         let result = self.show(content)?;
+        #[cfg(feature = "screenshot")]
+        crate::screenshot::track_popup(&result.response);
         let opens_above =
             anchor.is_some_and(|anchor| result.response.rect.center().y < anchor.center().y);
         animate_popup(
@@ -338,6 +340,62 @@ pub fn field_fill(colors: &Palette, focused: bool, hovered: bool) -> Color32 {
     colors.field.lerp_to_gamma(colors.text, tint)
 }
 
+/// A menu row with a check mark, `label` and a muted `detail` line beneath it. Returns true
+/// when the user toggles it. A disabled row shows its state but cannot change.
+pub fn check_row(ui: &mut Ui, label: &str, detail: &str, checked: bool, enabled: bool) -> bool {
+    let colors = palette(ui.ctx());
+    let (_, row) = ui.allocate_space(vec2(ui.available_width(), 42.));
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let response = ui.interact(row, ui.scope_id().with(("check row", label)), sense);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, label));
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    let p = ui.painter();
+    if enabled && (response.hovered() || response.has_focus()) {
+        p.rect_filled(row, 5., colors.hover);
+    }
+    let ink = if enabled { colors.text } else { colors.muted };
+    let mark = pos2(row.left() + 15., row.top() + 13.);
+    if checked {
+        let tick = [
+            mark + vec2(-4.5, 0.),
+            mark + vec2(-1.5, 3.5),
+            mark + vec2(4.5, -3.5),
+        ];
+        p.add(egui::Shape::line(tick.to_vec(), Stroke::new(1.4, ink)));
+    }
+    text(
+        p,
+        pos2(row.left() + 32., mark.y),
+        Align2::LEFT_CENTER,
+        label,
+        14.,
+        ink,
+    );
+    text(
+        p,
+        pos2(row.left() + 32., row.top() + 30.),
+        Align2::LEFT_CENTER,
+        detail,
+        12.,
+        colors.muted,
+    );
+    response.clicked()
+}
+
+/// The width a labeled `switch` needs for `label`.
+pub fn switch_width(p: &Painter, label: &str) -> f32 {
+    (value_galley(p, label, 11., Color32::WHITE).size().x + 30.).ceil()
+}
+
 pub fn switch(ui: &mut Ui, region: Rect, label: &str, checked: bool, show_label: bool) -> bool {
     let colors = palette(ui.ctx());
     let response = ui
@@ -387,40 +445,167 @@ pub fn switch(ui: &mut Ui, region: Rect, label: &str, checked: bool, show_label:
     response.clicked()
 }
 
+/// A segmented control sized to its labels. Returns the chosen value.
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, value: T, options: &[(T, &str)]) -> T {
+    segmented_in(ui, None, value, options)
+}
+
+/// A segmented control that fills the available width. Returns the chosen value.
+pub fn segmented_full<T: Copy + PartialEq>(ui: &mut Ui, value: T, options: &[(T, &str)]) -> T {
+    let width = ui.available_width();
+    segmented_in(ui, Some(width), value, options)
+}
+
+const SEGMENT_PADDING: f32 = 2.;
+const SEGMENT_HEIGHT: f32 = 24.;
+const SEGMENT_TEXT: f32 = 13.;
+
+fn segmented_in<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    width: Option<f32>,
+    value: T,
+    options: &[(T, &str)],
+) -> T {
     let colors = palette(ui.ctx());
-    let widths: Vec<_> = options
+    let inset = 1. + SEGMENT_PADDING;
+    let gaps = SEGMENT_PADDING * options.len().saturating_sub(1) as f32;
+    let natural: Vec<f32> = options
         .iter()
-        .map(|(_, label)| ChromeButton::labeled(label, None).label_width(ui.painter()))
+        .map(|(_, label)| {
+            ui.painter()
+                .layout_no_wrap(
+                    (*label).to_owned(),
+                    FontId::proportional(SEGMENT_TEXT),
+                    colors.text,
+                )
+                .size()
+                .x
+                + 16.
+        })
         .collect();
-    let width: f32 = widths.iter().sum();
-    let available = (ui.available_width() - 4.).max(1.);
-    let scale = (available / width).min(1.);
-    let (_, track) = ui.allocate_space(vec2(width * scale + 4., 29.));
-    ui.painter().rect_filled(track, 8., colors.field);
-    ui.painter().rect_stroke(
+    let content: f32 = natural.iter().sum();
+    let track_width = width
+        .unwrap_or(content + gaps + inset * 2.)
+        .min(ui.available_width());
+    let spare = (track_width - inset * 2. - gaps - content) / options.len().max(1) as f32;
+    let (_, track) = ui.allocate_space(vec2(track_width, SEGMENT_HEIGHT + inset * 2.));
+    let p = ui.painter();
+    p.rect_filled(track, 7., colors.field);
+    p.rect_stroke(
         track,
-        8.,
+        7.,
         Stroke::new(1., colors.divider),
         egui::StrokeKind::Inside,
     );
-    let mut x = track.left() + 2.;
+    let mut x = track.left() + inset;
     let mut selection = value;
-    for ((option, label), width) in options.iter().zip(widths) {
-        let rect = Rect::from_min_size(egui::pos2(x, track.top() + 2.), vec2(width * scale, 25.));
-        x += rect.width();
+    for ((option, label), natural) in options.iter().zip(natural) {
+        let rect = Rect::from_min_size(
+            egui::pos2(x, track.top() + inset),
+            vec2((natural + spare).max(1.), SEGMENT_HEIGHT),
+        );
+        x = rect.right() + SEGMENT_PADDING;
+        let response = hit(ui, rect, ui.scope_id().with(("segment", *label)), label);
         let selected = *option == value;
-        if (ChromeButton {
-            selected,
-            ..ChromeButton::labeled(label, None)
-        })
-        .show(ui, rect, *label)
-        .clicked()
-        {
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(rect, 5., colors.active);
+        }
+        if response.has_focus() {
+            p.rect_stroke(
+                rect,
+                5.,
+                Stroke::new(1., colors.focus),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let ink = if selected {
+            colors.accent
+        } else if response.hovered() {
+            colors.text
+        } else {
+            colors.secondary
+        };
+        text(
+            p,
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            SEGMENT_TEXT,
+            ink,
+        );
+        if response.clicked() {
             selection = *option;
         }
     }
     selection
+}
+
+/// A count in a filled circle centered just inside `corner`, the top-right corner of the
+/// button it counts for. Draws nothing for zero.
+pub fn count_badge(p: &Painter, corner: Pos2, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let colors = palette(p.ctx());
+    let label = count.to_string();
+    let galley = p.layout_no_wrap(label, FontId::proportional(11.), colors.on_accent_button);
+    let size = vec2((galley.size().x + 8.).max(16.), 16.);
+    let badge = Rect::from_center_size(corner + vec2(-2., 2.), size);
+    p.rect_filled(badge, 8., colors.accent_button);
+    p.galley(
+        badge.center() - galley.size() / 2.,
+        galley,
+        colors.on_accent_button,
+    );
+}
+
+/// The distance from the top of a line of text to the middle of its capital letters, so
+/// text can be centered on what the eye reads rather than on the line height.
+fn cap_center(p: &Painter, size: f32) -> f32 {
+    let galley = p.layout_no_wrap("H".to_owned(), FontId::proportional(size), Color32::WHITE);
+    galley.mesh_bounds.center().y
+}
+
+/// A part of a filter chip in the search field: the label with the filter's icon, or the
+/// remove button when `label` is `None`. Drawn in the accent color, as active filters are.
+pub fn chip_button(
+    ui: &mut Ui,
+    rect: Rect,
+    label: Option<&str>,
+    glyph: Icon,
+    id: impl egui::AsIdSalt,
+) -> Response {
+    let colors = palette(ui.ctx());
+    let response = hit(
+        ui,
+        rect,
+        ui.scope_id().with(id),
+        label.unwrap_or("Remove filter"),
+    );
+    let p = ui.painter();
+    if response.hovered() || response.has_focus() {
+        p.rect_filled(rect, 4., colors.pressed);
+    }
+    match label {
+        Some(label) => {
+            icon(
+                p,
+                rect.left_center() + vec2(15., 0.),
+                glyph,
+                colors.accent,
+                false,
+            );
+            let text_rect = Rect::from_min_max(rect.min + vec2(29., 0.), rect.max - vec2(6., 0.));
+            let job = value_label(p, label, SEGMENT_TEXT, colors.accent);
+            let galley = p.layout_job(job);
+            let top = rect.center().y - cap_center(p, SEGMENT_TEXT);
+            p.with_clip_rect(text_rect)
+                .galley(pos2(text_rect.left(), top), galley, colors.accent);
+        }
+        None => icon(p, rect.center(), glyph, colors.accent, false),
+    }
+    response
 }
 
 pub fn choice_tile(
@@ -545,9 +730,18 @@ pub fn disclosure(ui: &mut Ui, label: &str, body: impl FnOnce(&mut Ui)) {
 }
 
 pub fn dialog_actions(ui: &mut Ui, primary: ChromeButton<'_>, secondary: &str) -> (bool, bool) {
+    action_row(ui, primary, true, secondary)
+}
+
+fn action_row(
+    ui: &mut Ui,
+    primary: ChromeButton<'_>,
+    primary_enabled: bool,
+    secondary: &str,
+) -> (bool, bool) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 8.;
-        let apply = primary.add(ui).clicked();
+        let apply = primary.add_enabled(ui, primary_enabled).clicked();
         let cancel = ChromeButton::action(secondary, ButtonStyle::Secondary)
             .add(ui)
             .clicked();
@@ -557,17 +751,32 @@ pub fn dialog_actions(ui: &mut Ui, primary: ChromeButton<'_>, secondary: &str) -
 }
 
 pub fn confirm(ctx: &egui::Context, title: &str, message: &str, action: &str) -> (bool, bool) {
+    confirm_with(ctx, title, action, true, |ui| {
+        ui.label(message);
+    })
+}
+
+/// A confirmation dialog with `body` above its buttons. The action button stays disabled
+/// until `ready`. Returns `(close, confirm)`.
+pub fn confirm_with(
+    ctx: &egui::Context,
+    title: &str,
+    action: &str,
+    ready: bool,
+    body: impl FnOnce(&mut Ui),
+) -> (bool, bool) {
     let response = dialog(ctx, title).show(ctx, |ui| {
         ui.set_width((ctx.content_rect().width() - 32.).min(440.));
         let close = dialog_header(ui, title);
         let (cancel, apply) = egui::Frame::NONE
             .inner_margin(16)
             .show(ui, |ui| {
-                ui.label(message);
+                body(ui);
                 ui.add_space(16.);
-                dialog_actions(
+                action_row(
                     ui,
                     ChromeButton::action(action, ButtonStyle::Destructive),
+                    ready,
                     "Cancel",
                 )
             })
@@ -748,10 +957,20 @@ pub enum Icon {
     Open,
     Link,
     Text,
+    Eye,
+    EyeOff,
+    Dice,
+    Trash,
 }
 
 pub fn icon(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool) {
-    let at = |x, y| c + vec2(x, y);
+    icon_turned(p, c, icon, ink, filled, 0.);
+}
+
+/// Draws `icon` rotated clockwise by `turn` full turns around its center.
+pub fn icon_turned(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool, turn: f32) {
+    let (sin, cos) = (std::f32::consts::TAU * turn).sin_cos();
+    let at = |x: f32, y: f32| c + vec2(x * cos - y * sin, x * sin + y * cos);
     let line = Stroke::new(1.1, ink);
     let poly = |points: &[(f32, f32)]| {
         p.add(Shape::line(
@@ -800,6 +1019,49 @@ pub fn icon(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool) {
         Icon::Text => {
             poly(&[(-5., -4.), (5., -4.), (5., 4.), (-5., 4.), (-5., -4.)]);
             p.line_segment([at(0., -6.), at(0., 6.)], line);
+        }
+        Icon::Eye | Icon::EyeOff => {
+            poly(&[
+                (-7., 0.),
+                (-4., -3.6),
+                (0., -5.),
+                (4., -3.6),
+                (7., 0.),
+                (4., 3.6),
+                (0., 5.),
+                (-4., 3.6),
+                (-7., 0.),
+            ]);
+            p.circle_stroke(c, 2.2, line);
+            if matches!(icon, Icon::EyeOff) {
+                p.line_segment([at(-6., 6.), at(6., -6.)], line);
+            }
+        }
+        Icon::Dice => {
+            let mut outline = Vec::new();
+            for (corner_x, corner_y, start) in [
+                (3.5, 3.5, 0.),
+                (-3.5, 3.5, 90.),
+                (-3.5, -3.5, 180.),
+                (3.5, -3.5, 270.),
+            ] {
+                for step in 0..=4 {
+                    let angle = (start + 22.5 * step as f32).to_radians();
+                    outline.push(at(corner_x + 3. * angle.cos(), corner_y + 3. * angle.sin()));
+                }
+            }
+            outline.push(outline[0]);
+            p.add(Shape::line(outline, line));
+            for (x, y) in [(-3.4, -3.4), (3.4, -3.4), (0., 0.), (-3.4, 3.4), (3.4, 3.4)] {
+                p.circle_filled(at(x, y), 1.1, ink);
+            }
+        }
+        Icon::Trash => {
+            p.line_segment([at(-6., -3.5), at(6., -3.5)], line);
+            poly(&[(-2., -3.5), (-2., -6.), (2., -6.), (2., -3.5)]);
+            poly(&[(-4.8, -3.5), (-4., 6.), (4., 6.), (4.8, -3.5)]);
+            p.line_segment([at(-1.6, -1.), at(-1.6, 3.5)], line);
+            p.line_segment([at(1.6, -1.), at(1.6, 3.5)], line);
         }
         Icon::Inspector => {
             p.rect_stroke(
@@ -1000,10 +1262,14 @@ pub struct ChromeButton<'a> {
     pub label: &'a str,
     pub glyph: Option<Icon>,
     pub glyph_ink: Option<Color32>,
+    /// Overrides the label color, such as red for a menu item that deletes.
+    pub label_ink: Option<Color32>,
     pub icon_only: bool,
     pub selected: bool,
     pub style: ButtonStyle,
     pub trailing: Option<Icon>,
+    /// Clockwise rotation of the glyph in full turns.
+    pub turn: f32,
 }
 
 impl<'a> ChromeButton<'a> {
@@ -1012,10 +1278,12 @@ impl<'a> ChromeButton<'a> {
             label,
             glyph: Some(glyph),
             glyph_ink: None,
+            label_ink: None,
             icon_only: true,
             selected: false,
             style: ButtonStyle::Plain,
             trailing: None,
+            turn: 0.,
         }
     }
 
@@ -1024,10 +1292,12 @@ impl<'a> ChromeButton<'a> {
             label,
             glyph,
             glyph_ink: None,
+            label_ink: None,
             icon_only: false,
             selected: false,
             style: ButtonStyle::Plain,
             trailing: None,
+            turn: 0.,
         }
     }
 
@@ -1166,19 +1436,22 @@ impl<'a> ChromeButton<'a> {
             } else {
                 content.left_center() + vec2(15., 0.)
             };
-            icon(
+            icon_turned(
                 p,
                 center,
                 glyph,
                 self.glyph_ink.unwrap_or(ink),
                 self.selected,
+                self.turn,
             );
         }
         if !self.icon_only {
             let mut label = content;
             label.min.x += if self.glyph.is_some() { 29. } else { 9. };
             label.max.x -= if self.trailing.is_some() { 26. } else { 9. };
-            let label_ink = if self.style == ButtonStyle::Primary {
+            let label_ink = if let Some(ink) = self.label_ink {
+                ink
+            } else if self.style == ButtonStyle::Primary {
                 colors.on_accent_button
             } else if self.style == ButtonStyle::Destructive {
                 colors.danger

@@ -3,8 +3,9 @@ use std::path::Path;
 use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use sift_engine::browser::{
-    CHART_BANDS, FrequencyDistribution, FrequencyFilter, FrequencyMode, MAX_HZ, SampleQuery,
-    TagNode, frequency_distribution, hz_at_fraction, hz_fraction, matching_samples, read_tags,
+    CHART_BANDS, FrequencyDistribution, FrequencyFilter, FrequencyMode, HiddenFilter, MAX_HZ,
+    SampleQuery, TagNode, frequency_distribution, hz_at_fraction, hz_fraction, matching_samples,
+    read_tags,
 };
 
 use crate::chrome::PopupMotion as _;
@@ -22,6 +23,7 @@ pub struct Filters {
     sample_type: Option<String>,
     tags: Vec<TagFilter>,
     frequency: Option<FrequencyFilter>,
+    hidden: HiddenFilter,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -161,12 +163,17 @@ impl Filters {
             .is_some_and(|relative| relative == sample)
     }
 
+    pub const fn hidden(&self) -> HiddenFilter {
+        self.hidden
+    }
+
     pub fn count(&self) -> usize {
         usize::from(self.bpm.0.is_some())
             + usize::from(self.key.is_some())
             + usize::from(self.sample_type.is_some())
             + usize::from(self.frequency.is_some())
             + usize::from(!self.tags.is_empty())
+            + usize::from(self.hidden != HiddenFilter::Hide)
     }
 
     pub fn similar(&mut self, bpm: Option<f64>, key: Option<&str>) {
@@ -189,8 +196,11 @@ impl Filters {
         folder: Option<&Path>,
         favorites: bool,
         sort: (Column, bool),
+        shuffle_seed: Option<u32>,
     ) -> SampleQuery {
         SampleQuery {
+            hidden: self.hidden,
+            shuffle_seed,
             folder_prefix: folder.map(|path| path.to_string_lossy().into_owned()),
             text: (!search.trim().is_empty()).then(|| search.trim().to_owned()),
             tag_paths: self
@@ -260,7 +270,7 @@ impl Filters {
         if let Some(low) = self.bpm.0 {
             let value = self.bpm.1.filter(|high| *high != low).map_or_else(
                 || format!("{low:.0} BPM"),
-                |high| format!("{low:.0} to {high:.0} BPM"),
+                |high| format!("{low:.0}–{high:.0} BPM"),
             );
             chips.push((Kind::Bpm, value));
         }
@@ -277,8 +287,15 @@ impl Filters {
         if let Some(key) = &self.key {
             chips.push((Kind::Key, key.label()));
         }
-        if let Some(kind) = &self.sample_type {
-            chips.push((Kind::Type, type_label(kind).into()));
+        if self.sample_type.is_some() {
+            let label = choice_label(&TYPE_CHOICES, self.sample_type.as_deref());
+            chips.push((Kind::Type, label.into()));
+        }
+        if self.hidden != HiddenFilter::Hide {
+            chips.push((
+                Kind::Hidden,
+                choice_label(&HIDDEN_CHOICES, self.hidden).into(),
+            ));
         }
         if !self.tags.is_empty() {
             let label = if self.tags.len() == 1 {
@@ -299,6 +316,7 @@ impl Filters {
             Kind::Key => self.key = None,
             Kind::Tag => self.tags.clear(),
             Kind::Type => self.sample_type = None,
+            Kind::Hidden => self.hidden = HiddenFilter::Hide,
         }
     }
 }
@@ -310,10 +328,23 @@ enum Kind {
     Frequency,
     Key,
     Type,
+    Hidden,
 }
 
 impl Kind {
-    const ALL: [Self; 5] = [Self::Bpm, Self::Key, Self::Frequency, Self::Type, Self::Tag];
+    const ALL: [Self; 6] = [
+        Self::Bpm,
+        Self::Key,
+        Self::Frequency,
+        Self::Type,
+        Self::Hidden,
+        Self::Tag,
+    ];
+
+    /// Kinds with a few exclusive choices, shown as segmented rows in the Filters menu.
+    const fn is_choice(self) -> bool {
+        matches!(self, Self::Type | Self::Hidden)
+    }
 
     fn title(self) -> &'static str {
         match self {
@@ -322,6 +353,7 @@ impl Kind {
             Self::Frequency => "Frequency content",
             Self::Key => "Key",
             Self::Type => "Type",
+            Self::Hidden => "Hidden",
         }
     }
 
@@ -332,6 +364,7 @@ impl Kind {
             Self::Frequency => Icon::Spectrum,
             Self::Key => Icon::Music,
             Self::Type => Icon::Shape,
+            Self::Hidden => Icon::EyeOff,
         }
     }
 
@@ -342,12 +375,70 @@ impl Kind {
             Self::Frequency => &["f", "freq"],
             Self::Key => &["k", "key"],
             Self::Type => &["type"],
+            Self::Hidden => &["hidden"],
         }
     }
 }
 
-fn type_label(kind: &str) -> &str {
-    if kind == "loop" { "Loop" } else { "One-shot" }
+/// One option of a filter with a few exclusive choices.
+struct Choice<T> {
+    /// The label on the segmented control in the Filters menu.
+    short: &'static str,
+    /// The label in the typed-filter list and on the search chip.
+    long: &'static str,
+    value: T,
+}
+
+const TYPE_CHOICES: [Choice<Option<&str>>; 3] = [
+    Choice {
+        short: "All",
+        long: "All types",
+        value: None,
+    },
+    Choice {
+        short: "Loops",
+        long: "Loop",
+        value: Some("loop"),
+    },
+    Choice {
+        short: "One-shots",
+        long: "One-shot",
+        value: Some("one-shot"),
+    },
+];
+
+const HIDDEN_CHOICES: [Choice<HiddenFilter>; 3] = [
+    Choice {
+        short: "Hide",
+        long: "Hide hidden",
+        value: HiddenFilter::Hide,
+    },
+    Choice {
+        short: "Show",
+        long: "Show hidden",
+        value: HiddenFilter::Show,
+    },
+    Choice {
+        short: "Only",
+        long: "Only hidden",
+        value: HiddenFilter::Only,
+    },
+];
+
+fn choice_label<T: PartialEq>(choices: &[Choice<T>], value: T) -> &'static str {
+    choices
+        .iter()
+        .find(|choice| choice.value == value)
+        .map_or("", |choice| choice.long)
+}
+
+fn parse_hidden(value: &str) -> Option<HiddenFilter> {
+    match value.to_ascii_lowercase().as_str() {
+        "hide" | "no" => Some(HiddenFilter::Hide),
+        "show" | "yes" => Some(HiddenFilter::Show),
+        "only" => Some(HiddenFilter::Only),
+        _ => None,
+    }
 }
 
 fn parse_type(value: &str) -> Option<Option<String>> {
@@ -486,6 +577,10 @@ fn apply_token(filters: &mut Filters, word: &str) -> bool {
             }),
             "type" => parse_type(value).is_some_and(|value| {
                 filters.sample_type = value;
+                true
+            }),
+            "hidden" => parse_hidden(value).is_some_and(|value| {
+                filters.hidden = value;
                 true
             }),
             _ => false,
@@ -658,15 +753,27 @@ pub struct Omnibox {
     tag_loader: Worker<(), Vec<TagNode>>,
     facet_loader: Worker<SampleQuery, Vec<i32>>,
     frequency_loader: Worker<SampleQuery, FrequencyDistribution>,
+    extra_rows: u8,
 }
 
+const CHIP_HEIGHT: f32 = 24.;
+const CHIP_ROW: f32 = CHIP_HEIGHT + 4.;
+const MIN_INPUT_WIDTH: f32 = 140.;
+
 impl Omnibox {
+    /// How much taller than one control the search field is, because its chips wrap onto
+    /// more rows. Comes from the last frame.
+    pub fn extra_height(&self) -> f32 {
+        f32::from(self.extra_rows) * CHIP_ROW
+    }
+
     pub fn new(ctx: &egui::Context) -> Self {
         Self {
             editor: None,
             menu_open: false,
             suggestions: false,
             suggestion_cursor: 0,
+            extra_rows: 0,
             tags: vec![],
             tag_error: None,
             tag_loader: Worker::new(ctx, "Could not load tags.", |()| {
@@ -759,14 +866,15 @@ impl Omnibox {
             Stroke::new(1., colors.divider),
             egui::StrokeKind::Inside,
         );
+        let top_row = Rect::from_min_size(field.min, vec2(field.width(), chrome::CONTROL_HEIGHT));
         chrome::icon(
             p,
-            field.left_center() + vec2(16., 0.),
+            top_row.left_center() + vec2(16., 0.),
             Icon::Search,
             colors.muted,
             false,
         );
-        let mut input_start = field.left() + 32.;
+        let row_left = field.left() + 32.;
         let has_clear = !search.is_empty() || !filters.chips().is_empty();
         let field_end = field.right() - if has_clear { 31. } else { 8. };
         let half_double = filters.half_double;
@@ -782,46 +890,45 @@ impl Omnibox {
         {
             chips.push((editor.kind, editor.kind.title().into()));
         }
+        let mut x = row_left;
+        let mut row = 0_u8;
         if !compact {
             for (kind, label) in &chips {
-                let label_width = ChromeButton::labeled(label, None).label_width(ui.painter());
-                let width = if *kind == Kind::Frequency {
-                    label_width
-                } else {
-                    label_width.min(130.)
-                };
+                let label_width =
+                    ChromeButton::labeled(label, Some(kind.icon())).label_width(ui.painter());
                 let toggle = match kind {
-                    Kind::Bpm if has_bpm => Some(("Half or double", half_double)),
-                    Kind::Key if has_relative => Some(("Relative", relative)),
+                    Kind::Bpm if has_bpm => Some(("half/double", half_double)),
+                    Kind::Key if has_relative => Some(("relative", relative)),
                     _ => None,
                 };
-                let toggle = toggle.filter(|_| field_end - input_start > width + 210.);
-                let toggle_width = toggle.map_or(0., |(text, _)| {
-                    ChromeButton::labeled(text, None).label_width(ui.painter()) + 15.
-                });
-                let end = (input_start + width + toggle_width + 20.).min(field_end - 96.);
-                if end - input_start < 58. {
-                    break;
+                let toggle_width =
+                    toggle.map_or(0., |(text, _)| chrome::switch_width(ui.painter(), text));
+                let width = (label_width + toggle_width + 20.).min(field_end - row_left);
+                if x + width > field_end && x > row_left {
+                    row += 1;
+                    x = row_left;
                 }
-                let rect = Rect::from_min_max(
-                    pos2(input_start, field.top() + 4.),
-                    pos2(end, field.bottom() - 4.),
+                let rect = Rect::from_min_size(
+                    pos2(x, field.top() + 4. + f32::from(row) * CHIP_ROW),
+                    vec2(width, CHIP_HEIGHT),
                 );
                 ui.painter().rect_filled(
                     rect,
                     5.,
                     if self.editor.as_ref().is_some_and(|edit| edit.kind == *kind) {
-                        colors.active
+                        colors.pressed
                     } else {
-                        colors.control
+                        colors.active
                     },
                 );
                 let button = Rect::from_min_max(rect.min, rect.max - vec2(20. + toggle_width, 0.));
-                let chip =
-                    ChromeButton::labeled(label, None).show(ui, button, ("chip", kind.title()));
-                if *kind == Kind::Frequency && button.width() < label_width {
-                    chip.clone().on_hover_text(label);
-                }
+                let chip = chrome::chip_button(
+                    ui,
+                    button,
+                    Some(label),
+                    kind.icon(),
+                    ("chip", kind.title()),
+                );
                 if chip.clicked() {
                     editor_request = Some((*kind, rect));
                 }
@@ -842,21 +949,34 @@ impl Omnibox {
                         }
                     }
                 }
-                let close = Rect::from_min_max(pos2(end - 20., rect.top()), rect.max);
-                if ChromeButton::icon("Remove filter", Icon::Close)
-                    .show(ui, close, ("clear", kind.title()))
-                    .clicked()
+                let close = Rect::from_min_max(pos2(rect.right() - 20., rect.top()), rect.max);
+                if chrome::chip_button(
+                    ui,
+                    close.shrink(2.),
+                    None,
+                    Icon::Close,
+                    ("clear", kind.title()),
+                )
+                .clicked()
                 {
                     filters.clear(*kind);
                     self.editor = None;
                     changed = true;
                 }
-                input_start = end + 4.;
+                x = rect.right() + 4.;
             }
+        }
+        if field_end - x < MIN_INPUT_WIDTH && x > row_left {
+            row += 1;
+            x = row_left;
+        }
+        if row != self.extra_rows {
+            self.extra_rows = row;
+            ui.ctx().request_repaint();
         }
         if has_clear {
             let clear =
-                Rect::from_center_size(field.right_center() - vec2(15., 0.), vec2(24., 24.));
+                Rect::from_center_size(top_row.right_center() - vec2(15., 0.), vec2(24., 24.));
             if ChromeButton::icon("Clear search and filters", Icon::Close)
                 .show(ui, clear, "clear search")
                 .clicked()
@@ -870,10 +990,47 @@ impl Omnibox {
                 changed = true;
             }
         }
+        let input_top = field.top() + f32::from(row) * CHIP_ROW;
         let input = Rect::from_min_max(
-            pos2(input_start, field.top() + 2.),
-            pos2(field_end.max(input_start + 1.), field.bottom() - 2.),
+            pos2(x, input_top + 2.),
+            pos2(
+                field_end.max(x + 1.),
+                input_top + chrome::CONTROL_HEIGHT - 2.,
+            ),
         );
+        #[cfg(feature = "screenshot")]
+        if self.editor.is_none()
+            && let Some(scene) = crate::screenshot::scene(ui.ctx())
+        {
+            let example = match scene {
+                "filter-bpm" => Some((Kind::Bpm, "bpm:110-140")),
+                "filter-key" => Some((Kind::Key, "key:am")),
+                "filter-frequency" => Some((Kind::Frequency, "freq:0-200")),
+                "filter-type" => Some((Kind::Type, "type:loop")),
+                "filter-tags" => Some((Kind::Tag, "tag:Drums")),
+                _ => None,
+            };
+            if let Some((kind, token)) = example {
+                apply_token(filters, token);
+                self.edit(kind, input, filters);
+            } else if scene == "filter-chips" && filters.count() == 0 {
+                for token in [
+                    "bpm:171-175",
+                    "freq:0-973",
+                    "key:c#",
+                    "type:loop",
+                    "hidden:show",
+                    "#Drums",
+                    "#Bass",
+                ] {
+                    apply_token(filters, token);
+                }
+            } else if scene == "filter-menu" {
+                self.menu_open = true;
+            } else if scene == "search-suggestions" {
+                self.suggestions = true;
+            }
+        }
         let enter = focus && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let response = ui.put(
             input,
@@ -900,19 +1057,20 @@ impl Omnibox {
             self.suggestions = true;
         }
         let filter_count = filters.count();
-        let label = if filter_count > 0 {
-            format!("Filters {filter_count}")
-        } else {
-            "Filters".into()
-        };
-        if (ChromeButton {
+        let filters_clicked = (ChromeButton {
             selected: self.menu_open || filter_count > 0,
             style: ButtonStyle::Field,
-            ..ChromeButton::labeled(&label, Some(Icon::Filters))
+            ..ChromeButton::labeled("Filters", Some(Icon::Filters))
         })
         .show(ui, filter_button, "filters")
-        .clicked()
-        {
+        .on_hover_text(match filter_count {
+            0 => "Filter by BPM, key, type, tags and more".to_owned(),
+            1 => "1 filter on".to_owned(),
+            count => format!("{count} filters on"),
+        })
+        .clicked();
+        chrome::count_badge(ui.painter(), filter_button.right_top(), filter_count);
+        if filters_clicked {
             self.menu_open = !self.menu_open;
             self.editor = None;
             self.suggestions = false;
@@ -928,7 +1086,7 @@ impl Omnibox {
                 ui.add_space(3.);
                 ui.label(egui::RichText::new("Filter by").strong().size(14.));
                 ui.add_space(6.);
-                for kind in Kind::ALL {
+                for kind in Kind::ALL.into_iter().filter(|kind| !kind.is_choice()) {
                     let active = chips.iter().find(|(active, _)| *active == kind);
                     let label = active.map_or_else(
                         || kind.title().to_owned(),
@@ -937,6 +1095,22 @@ impl Omnibox {
                     if menu_row(ui, &label, kind.icon(), true, active.is_some()).clicked() {
                         editor_request = Some((kind, filter_button));
                     }
+                }
+                ui.add_space(2.);
+                ui.separator();
+                ui.add_space(2.);
+                if let Some(value) = choice_row(
+                    ui,
+                    Kind::Type,
+                    &TYPE_CHOICES,
+                    filters.sample_type.as_deref(),
+                ) {
+                    filters.sample_type = value.map(str::to_owned);
+                    changed = true;
+                }
+                if let Some(value) = choice_row(ui, Kind::Hidden, &HIDDEN_CHOICES, filters.hidden) {
+                    filters.hidden = value;
+                    changed = true;
                 }
             });
         }
@@ -1042,6 +1216,8 @@ impl Omnibox {
             if self.editor.as_ref().is_some_and(|editor| editor.changed) {
                 recents.record(search, filters);
             }
+            // The Enter that picked this filter must not also confirm its new editor.
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             self.edit(kind, anchor, filters);
         }
         if let Some(editor) = &mut self.editor {
@@ -1051,7 +1227,8 @@ impl Omnibox {
                 editor.facets_requested = true;
                 let mut other_filters = filters.clone();
                 other_filters.clear(editor.kind);
-                let query = other_filters.query(search, scope, favorites, (Column::Name, false));
+                let query =
+                    other_filters.query(search, scope, favorites, (Column::Name, false), None);
                 if editor.kind == Kind::Frequency {
                     if let Err(error) = self.frequency_loader.send(query) {
                         editor.frequency_counts = Some(Err(error));
@@ -1099,6 +1276,44 @@ fn popover<'a>(ui: &Ui, id: &str, anchor: Rect, width: f32) -> egui::Popup<'a> {
     )
     .gap(4.)
     .width(width)
+}
+
+/// A filter with a few exclusive choices: its label above a segmented control.
+/// Returns the new value when the user picks another choice.
+fn choice_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    kind: Kind,
+    choices: &[Choice<T>],
+    current: T,
+) -> Option<T> {
+    let colors = chrome::palette(ui.ctx());
+    ui.add_space(4.);
+    let (_, label) = ui.allocate_space(vec2(ui.available_width(), 24.));
+    chrome::icon(
+        ui.painter(),
+        label.left_center() + vec2(15., 0.),
+        kind.icon(),
+        colors.secondary,
+        false,
+    );
+    chrome::text(
+        ui.painter(),
+        label.left_center() + vec2(33., 0.),
+        Align2::LEFT_CENTER,
+        kind.title(),
+        13.,
+        colors.secondary,
+    );
+    ui.add_space(4.);
+    let options: Vec<(T, &str)> = choices
+        .iter()
+        .map(|choice| (choice.value, choice.short))
+        .collect();
+    let (_, row) = ui.allocate_space(vec2(ui.available_width(), 30.));
+    let mut control = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(vec2(8., 0.))));
+    let picked = chrome::segmented_full(&mut control, current, &options);
+    ui.add_space(8.);
+    (picked != current).then_some(picked)
 }
 
 fn menu_row(
@@ -1261,29 +1476,21 @@ fn show_editor(
                             }
                         }
                     }
-                    let (_, row) = ui.allocate_space(vec2(ui.available_width(), 28.));
-                    let step = (row.width() + 4.) / 3.;
-                    for (index, (mode, label)) in [
-                        (Mode::Either, "Either"),
-                        (Mode::Major, "Major"),
-                        (Mode::Minor, "Minor"),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        let rect = Rect::from_min_size(
-                            row.min + vec2(step * index as f32, 0.),
-                            vec2(step - 4., row.height()),
-                        );
-                        if chrome::choice_tile(ui, rect, label, None, editor.key_mode == mode, true)
-                            .clicked()
-                        {
-                            editor.key_mode = mode;
-                            if let Some(key) = &mut filters.key {
-                                key.mode = mode;
-                                editor.value = key.label();
-                                editor.invalid = false;
-                            }
+                    let mode = chrome::segmented_full(
+                        ui,
+                        editor.key_mode,
+                        &[
+                            (Mode::Either, "Either"),
+                            (Mode::Major, "Major"),
+                            (Mode::Minor, "Minor"),
+                        ],
+                    );
+                    if mode != editor.key_mode {
+                        editor.key_mode = mode;
+                        if let Some(key) = &mut filters.key {
+                            key.mode = mode;
+                            editor.value = key.label();
+                            editor.invalid = false;
                         }
                     }
                     if let Some(relative) = filters.key.as_ref().and_then(Key::relative) {
@@ -1295,21 +1502,19 @@ fn show_editor(
                     }
                 }
                 Kind::Type => {
-                    for (label, value) in [
-                        ("All types", None),
-                        ("Loop", Some("loop")),
-                        ("One-shot", Some("one-shot")),
-                    ] {
-                        if menu_row(
-                            ui,
-                            label,
-                            Icon::Shape,
-                            false,
-                            filters.sample_type.as_deref() == value,
-                        )
-                        .clicked()
-                        {
-                            filters.sample_type = value.map(str::to_owned);
+                    for choice in &TYPE_CHOICES {
+                        let selected = filters.sample_type.as_deref() == choice.value;
+                        if menu_row(ui, choice.long, Icon::Shape, false, selected).clicked() {
+                            filters.sample_type = choice.value.map(str::to_owned);
+                            close = true;
+                        }
+                    }
+                }
+                Kind::Hidden => {
+                    for choice in &HIDDEN_CHOICES {
+                        let selected = filters.hidden == choice.value;
+                        if menu_row(ui, choice.long, Icon::EyeOff, false, selected).clicked() {
+                            filters.hidden = choice.value;
                             close = true;
                         }
                     }
@@ -1396,7 +1601,7 @@ fn show_editor(
                     );
                 }
             }
-            if editor.kind != Kind::Type {
+            if !editor.kind.is_choice() {
                 if editor.invalid {
                     ui.label(match editor.kind {
                         Kind::Bpm => "Enter a BPM from 20 to 300.",
@@ -2000,7 +2205,7 @@ mod tests {
         assert_eq!(restored.0.len(), 4);
         assert_eq!(restored.0[0].text, "bass");
         assert_eq!(restored.0[0].filters, filters);
-        assert_eq!(restored.0[0].label(), "bass, 172 to 176 BPM");
+        assert_eq!(restored.0[0].label(), "bass, 172–176 BPM");
         assert_eq!(restored.0[3].text, "texture");
     }
 
@@ -2011,12 +2216,34 @@ mod tests {
             assert!(apply_token(&mut filters, word));
         }
         assert!(!apply_token(&mut filters, "broken"));
-        let query = filters.query("dust", None, true, (Column::Bpm, true));
+        let query = filters.query("dust", None, true, (Column::Bpm, true), None);
         assert_eq!((query.bpm_min, query.bpm_max), (Some(172.), Some(176.)));
         assert_eq!(query.key.as_deref(), Some("Am"));
         assert_eq!(query.tag_paths, ["Drums"]);
         assert_eq!(query.tag_exclude_paths, ["Drums/Hats"]);
         assert_eq!(query.sample_type.as_deref(), Some("loop"));
+    }
+
+    #[test]
+    fn hidden_filter_has_a_token_a_chip_and_a_query_field() {
+        let mut filters = Filters::default();
+        assert_eq!(filters.count(), 0);
+        assert_eq!(
+            filters
+                .query("", None, false, (Column::Name, false), None)
+                .hidden,
+            HiddenFilter::Hide
+        );
+        assert!(apply_token(&mut filters, "hidden:only"));
+        assert_eq!(filters.count(), 1);
+        assert_eq!(filters.chips(), [(Kind::Hidden, "Only hidden".to_owned())]);
+        let query = filters.query("", None, false, (Column::Name, false), Some(7));
+        assert_eq!(query.hidden, HiddenFilter::Only);
+        assert_eq!(query.shuffle_seed, Some(7));
+        assert!(!apply_token(&mut filters, "hidden:maybe"));
+        filters.clear(Kind::Hidden);
+        assert_eq!(filters, Filters::default());
+        assert_eq!(trigger("hidden:"), Some(Kind::Hidden));
     }
 
     #[test]

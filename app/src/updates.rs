@@ -64,6 +64,22 @@ pub struct UpdateCheck {
 }
 
 impl UpdateCheck {
+    #[cfg(feature = "screenshot")]
+    pub(crate) fn screenshot_available(&mut self, show_prompt: bool) {
+        self.job.cancel();
+        let version = Version::parse(sift_engine::browser::APPLICATION_VERSION)
+            .unwrap_or_else(|_| Version::new(1, 0, 0));
+        self.status = UpdateStatus::Available {
+            release: Release {
+                version: Version::new(version.major, version.minor + 1, 0),
+                url: "https://example.invalid/sift".into(),
+                notes: Some("This update makes it easier to browse large sample libraries.\n\n## Changes\n- Search results update faster as you type.".into()),
+                package: Some(install::Package::screenshot_fixture()),
+            },
+            show_prompt,
+        };
+    }
+
     pub fn new(ctx: &egui::Context) -> Self {
         let mut job = Worker::new(ctx, CHECK_ERROR, |()| check());
         let status = if job.send(()).is_ok() {

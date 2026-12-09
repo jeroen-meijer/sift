@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use eframe::egui::{self, Align2, Rect, Response, Ui, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Response, Ui, vec2};
 use sift_engine::browser::{BrowserSample, SampleEdit};
 
 use crate::chrome::PopupMotion as _;
@@ -23,6 +23,9 @@ pub enum Command {
     SetBpm,
     SetKey,
     CycleType,
+    ToggleHidden,
+    ResetUses,
+    Trash,
 }
 
 #[derive(Default)]
@@ -105,6 +108,12 @@ impl SampleMenu {
             egui::Popup::context_menu(response)
         } else {
             egui::Popup::menu(response)
+        };
+        #[cfg(feature = "screenshot")]
+        let popup = if context && crate::screenshot::sample_menu(&response.ctx, sample.id) {
+            popup.open(true).at_position(response.rect.center())
+        } else {
+            popup
         };
         popup
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -203,6 +212,11 @@ impl SampleMenu {
                         action = Some(command);
                     }
                 }
+                if sample.use_count > 0
+                    && menu_item(ui, "Reset use count", Icon::History, "", false).clicked()
+                {
+                    action = Some(Command::ResetUses);
+                }
                 if sample.missing == 0 {
                     ui.separator();
                     if menu_item(ui, "Analyze again", Icon::Repeat, "", false).clicked() {
@@ -216,6 +230,20 @@ impl SampleMenu {
                     if menu_item(ui, "Remove missing sample…", Icon::Close, "", false).clicked() {
                         action = Some(Command::RemoveMissing);
                     }
+                }
+                ui.separator();
+                let (hide, icon) = if sample.hidden == 0 {
+                    ("Hide", Icon::EyeOff)
+                } else {
+                    ("Unhide", Icon::Eye)
+                };
+                if menu_item(ui, hide, icon, "H", false).clicked() {
+                    action = Some(Command::ToggleHidden);
+                }
+                if destructive_item(ui, "Move to Trash…", Icon::Trash, mac_hint("⌘⌫", "Delete"))
+                    .clicked()
+                {
+                    action = Some(Command::Trash);
                 }
                 if action.is_some() {
                     ui.close();
@@ -243,6 +271,10 @@ pub fn shortcut(ui: &Ui) -> Option<Command> {
             (Modifiers::SHIFT, Key::T, Command::CycleType),
             (Modifiers::NONE, Key::B, Command::SetBpm),
             (Modifiers::NONE, Key::K, Command::SetKey),
+            (Modifiers::NONE, Key::H, Command::ToggleHidden),
+            (Modifiers::COMMAND, Key::Backspace, Command::Trash),
+            (Modifiers::COMMAND, Key::Delete, Command::Trash),
+            (Modifiers::NONE, Key::Delete, Command::Trash),
         ]
         .into_iter()
         .find_map(|(modifiers, key, command)| {
@@ -260,21 +292,39 @@ fn mac_hint(mac: &'static str, other: &'static str) -> &'static str {
 }
 
 pub fn menu_item(ui: &mut Ui, label: &str, icon: Icon, hint: &str, submenu: bool) -> Response {
-    let colors = chrome::palette(ui.ctx());
-    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 26.));
-    let response = (ChromeButton {
+    let hint_ink = chrome::palette(ui.ctx()).dim;
+    let button = ChromeButton {
         trailing: submenu.then_some(Icon::Right),
         ..ChromeButton::labeled(label, Some(icon))
-    })
-    .show(ui, rect, label);
+    };
+    menu_row(ui, button, hint, hint_ink)
+}
+
+/// A menu item for an action that removes something, drawn in the danger color.
+fn destructive_item(ui: &mut Ui, label: &str, icon: Icon, hint: &str) -> Response {
+    let danger = chrome::palette(ui.ctx()).danger;
+    let button = ChromeButton {
+        glyph_ink: Some(danger),
+        label_ink: Some(danger),
+        ..ChromeButton::labeled(label, Some(icon))
+    };
+    menu_row(ui, button, hint, danger)
+}
+
+/// A full-width menu row with its shortcut `hint` at the right edge.
+fn menu_row(ui: &mut Ui, button: ChromeButton<'_>, hint: &str, hint_ink: Color32) -> Response {
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 26.));
+    let hint_inset = if button.trailing.is_some() { 26. } else { 9. };
+    let id = button.label;
+    let response = button.show(ui, rect, id);
     if !hint.is_empty() {
         chrome::text(
             ui.painter(),
-            rect.right_center() - vec2(if submenu { 26. } else { 9. }, 0.),
+            rect.right_center() - vec2(hint_inset, 0.),
             Align2::RIGHT_CENTER,
             hint,
             11.,
-            colors.dim,
+            hint_ink,
         );
     }
     response

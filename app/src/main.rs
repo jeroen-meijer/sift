@@ -2,12 +2,14 @@
 
 mod analysis;
 mod chrome;
+mod curation;
 mod detail;
 mod edits;
 mod file_drag;
 mod folder_menu;
 mod inspector;
 mod library;
+mod library_error;
 mod media;
 mod palettes;
 mod sample_menu;
@@ -31,9 +33,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use sift_engine::browser::{
-    BrowserLibrary, FolderEdit, FolderNode, LibraryPreferences, PlayerEngine, PreviewAudio,
-    SampleEdit, SamplePlayType, SampleQuery, add_library_folder, matching_samples, read_library,
-    render_drag_clip, save_clip,
+    BrowserLibrary, FolderEdit, FolderNode, HiddenFilter, LibraryPreferences, PlayerEngine,
+    PreviewAudio, SampleEdit, SamplePlayType, SampleQuery, add_library_folder, library_file,
+    matching_samples, read_library, render_drag_clip, save_clip, set_library_aside,
 };
 use sift_engine::profile_log;
 
@@ -105,12 +107,24 @@ fn sidebar_edge(ui: &Ui, region: Rect, preferred_width: &mut f32) -> (f32, bool)
 }
 
 fn main() -> eframe::Result {
+    #[cfg(feature = "screenshot")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--screenshot-list")
+    {
+        screenshot::list();
+        return Ok(());
+    }
     profile_log::init();
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("dev.jfk.sift")
         .with_title(APP_NAME)
         .with_inner_size(View::Full.default_size());
-    if let Ok(icon) =
+    // macOS draws the Dock icon from the app bundle. Empty icon data keeps eframe from
+    // replacing it with egui's default icon.
+    if cfg!(target_os = "macos") {
+        viewport = viewport.with_icon(egui::IconData::default());
+    } else if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/brand/icon.png"))
     {
         viewport = viewport.with_icon(icon);
@@ -152,6 +166,8 @@ struct Browser {
     loading: Option<Receiver<LibraryEvent>>,
     scanned: Option<u64>,
     notice: Option<String>,
+    /// Set when the library could not be opened at all, which replaces the main view.
+    library_error: Option<library_error::LibraryError>,
     edits: Edits,
     chosen: Option<usize>,
     selected_ids: BTreeSet<i32>,
@@ -178,6 +194,14 @@ struct Browser {
     tag_picker: Option<TagPicker>,
     remove_folder: Option<FolderNode>,
     remove_sample: Option<i64>,
+    trash_dialog: Option<curation::TrashDialog>,
+    toast: Option<curation::Toast>,
+    /// A shuffled order lasts for the session and ends when the user sorts.
+    shuffle_seed: Option<u32>,
+    shuffle_spin: Option<Instant>,
+    /// Toast text for each saved edit, shown once the edit succeeds.
+    pending_toasts: std::collections::BTreeMap<u64, String>,
+    needs_reload: bool,
     inspector: Inspector,
     sample_menu: SampleMenu,
     analysis: Analysis,
@@ -195,7 +219,7 @@ struct Browser {
     first_frame: bool,
     window_focused: bool,
     #[cfg(feature = "screenshot")]
-    screenshot_ready: Option<PathBuf>,
+    screenshot: Option<screenshot::Capture>,
 }
 
 struct ClipExport {
@@ -226,6 +250,7 @@ impl Browser {
             loading: None,
             scanned: None,
             notice: output_notice,
+            library_error: None,
             edits: Edits::new(ctx),
             chosen: None,
             selected_ids: BTreeSet::new(),
@@ -267,6 +292,12 @@ impl Browser {
             tag_picker: None,
             remove_folder: None,
             remove_sample: None,
+            trash_dialog: None,
+            toast: None,
+            shuffle_seed: None,
+            shuffle_spin: None,
+            pending_toasts: std::collections::BTreeMap::new(),
+            needs_reload: false,
             inspector: Inspector::new(ctx),
             sample_menu: SampleMenu::default(),
             analysis: Analysis::new(ctx),
@@ -284,7 +315,7 @@ impl Browser {
             first_frame: true,
             window_focused: true,
             #[cfg(feature = "screenshot")]
-            screenshot_ready: std::env::var_os("SIFT_SCREENSHOT_READY").map(PathBuf::from),
+            screenshot: screenshot::Capture::from_env(),
         };
         browser.load_library(ctx, folder);
         browser
@@ -416,6 +447,33 @@ impl Browser {
         }
     }
 
+    fn show_library_error(&mut self, ui: &mut Ui, region: Rect) {
+        let busy = self.loading.is_some();
+        let Some(screen) = &mut self.library_error else {
+            return;
+        };
+        let Some(action) = screen.show(ui, region, busy) else {
+            return;
+        };
+        let reopen = match action {
+            library_error::Action::Retry => Ok(true),
+            library_error::Action::Reveal => library_file()
+                .map_err(|error| error.to_string())
+                .and_then(|file| {
+                    sample_menu::open_path(&file, true).map_err(|error| error.to_string())
+                })
+                .map(|()| false),
+            library_error::Action::StartNew => set_library_aside()
+                .map(|_| true)
+                .map_err(|error| error.to_string()),
+        };
+        match reopen {
+            Ok(true) => self.load_library(ui.ctx(), None),
+            Ok(false) => {}
+            Err(error) => screen.set_detail(error),
+        }
+    }
+
     fn first_launch(&mut self, ui: &mut Ui, region: Rect) {
         let colors = chrome::palette(ui.ctx());
         let x = region.center().x - 164.;
@@ -539,6 +597,7 @@ impl Browser {
             self.workspace.folder.as_deref(),
             self.workspace.favorites,
             self.workspace.sort,
+            self.shuffle_seed,
         );
         self.search_started = Instant::now();
         if let Err(error) = self.search_job.send(query) {
@@ -710,9 +769,95 @@ impl Browser {
     }
 
     fn edit_samples(&mut self, ids: Vec<i64>, edit: SampleEdit) {
-        if let Err(error) = self.edits.send(Edit::Apply(ids, edit)) {
-            self.notice = Some(error);
+        self.send_edit(Edit::Apply(ids, edit), None);
+    }
+
+    /// Sends an edit. `toast` is shown with an Undo button once the edit has been saved.
+    fn send_edit(&mut self, edit: Edit, toast: Option<String>) {
+        match self.edits.sender.send(edit) {
+            Ok(ticket) => {
+                if let Some(toast) = toast {
+                    self.pending_toasts.insert(ticket, toast);
+                }
+            }
+            Err(error) => self.notice = Some(error),
         }
+    }
+
+    /// The nearest row outside `ids`, preferring the one below, in the current order.
+    fn neighbor_outside(&self, ids: &[i64]) -> Option<usize> {
+        let listed = |row: &&usize| {
+            let id = i64::from(self.library.samples[**row].row.id);
+            !ids.contains(&id)
+        };
+        let last = self
+            .visible
+            .iter()
+            .rposition(|row| ids.contains(&i64::from(self.library.samples[*row].row.id)))?;
+        self.visible
+            .get(last + 1..)
+            .and_then(|below| below.iter().find(listed))
+            .or_else(|| self.visible.iter().rev().find(listed))
+            .copied()
+    }
+
+    fn hide_samples(&mut self, ids: Vec<i64>, hide: bool) {
+        let leaves = match self.workspace.filters.hidden() {
+            HiddenFilter::Hide => hide,
+            HiddenFilter::Only => !hide,
+            HiddenFilter::Show => false,
+        };
+        if leaves && let Some(next) = self.neighbor_outside(&ids) {
+            self.select(next, false);
+        }
+        let toast = format!(
+            "{} {}",
+            if hide { "Hid" } else { "Unhid" },
+            curation::count_label(ids.len())
+        );
+        self.send_edit(Edit::Apply(ids, SampleEdit::Hidden(hide)), Some(toast));
+    }
+
+    fn reset_uses(&mut self, ids: Vec<i64>) {
+        let used = ids
+            .into_iter()
+            .filter(|id| {
+                i32::try_from(*id)
+                    .ok()
+                    .and_then(|id| self.library.sample_index(id))
+                    .is_some_and(|index| self.library.samples[index].row.use_count > 0)
+            })
+            .collect::<Vec<_>>();
+        if used.is_empty() {
+            return;
+        }
+        let toast = format!("Reset use count for {}", curation::count_label(used.len()));
+        self.send_edit(Edit::Apply(used, SampleEdit::ResetUses), Some(toast));
+    }
+
+    /// One sample goes to the Trash at once, since Undo brings it back. A batch asks first.
+    fn request_trash(&mut self, samples: Vec<(i64, String)>) {
+        match samples.as_slice() {
+            [] => {}
+            [(id, name)] => {
+                let toast = format!("Moved {name} to the Trash");
+                self.trash_samples(vec![*id], toast);
+            }
+            _ => self.trash_dialog = Some(curation::TrashDialog::new(samples)),
+        }
+    }
+
+    fn trash_samples(&mut self, ids: Vec<i64>, toast: String) {
+        if let Some(next) = self.neighbor_outside(&ids) {
+            self.select(next, false);
+        }
+        self.send_edit(Edit::Trash(ids), Some(toast));
+    }
+
+    /// Undo or redo. Either one makes the toast's Undo button stale, so the toast goes.
+    fn step_history(&mut self, redo: bool) {
+        self.toast = None;
+        self.send_edit(Edit::History { redo }, None);
     }
 
     fn sample_command(
@@ -761,6 +906,17 @@ impl Browser {
                 self.tag_picker = Some(TagPicker::open(ctx, targets()));
             }
             Command::Edit(edit) => self.edit_samples(ids(), edit),
+            Command::ToggleHidden => {
+                let hide = targets().any(|sample| sample.row.hidden == 0);
+                self.hide_samples(ids(), hide);
+            }
+            Command::ResetUses => self.reset_uses(ids()),
+            Command::Trash => {
+                let samples = targets()
+                    .map(|sample| (i64::from(sample.row.id), sample.row.filename.clone()))
+                    .collect();
+                self.request_trash(samples);
+            }
             Command::Reanalyze => self.notice = self.analysis.reanalyze(local_ids(), None).err(),
             Command::CustomAnalysis => {
                 let ids = local_ids();
@@ -803,6 +959,7 @@ impl Browser {
             || self.tag_picker.is_some()
             || self.remove_folder.is_some()
             || self.remove_sample.is_some()
+            || self.trash_dialog.is_some()
             || self.custom_analysis.is_some()
     }
 
@@ -871,9 +1028,7 @@ impl Browser {
             }
         });
         if let Some(redo) = history {
-            if let Err(error) = self.edits.send(Edit::History { redo }) {
-                self.notice = Some(error);
-            }
+            self.step_history(redo);
             return;
         }
         let (up, down, restart, toggle, esc) = ctx.input_mut(|i| {
@@ -989,8 +1144,15 @@ impl Browser {
         }
     }
 
-    fn drag_files(&mut self, frame: &eframe::Frame, paths: Vec<PathBuf>) {
-        if let Err(error) = file_drag::start(frame, paths) {
+    /// Starts a drag of files into another program. Each sample in `ids` counts as used
+    /// once the other program accepts the drop.
+    fn drag_files(&mut self, frame: &eframe::Frame, paths: Vec<PathBuf>, ids: Vec<i64>) {
+        let edits = self.edits.sender.clone();
+        let counted = move || {
+            // The edits worker only stops when Sift quits.
+            let _ = edits.send(Edit::Uses(ids.clone()));
+        };
+        if let Err(error) = file_drag::start(frame, paths, counted) {
             self.notice = Some(error);
         }
     }
@@ -1277,13 +1439,85 @@ impl Browser {
         }
     }
 
+    /// The dice button. A click shuffles the order, another click shuffles again with a new
+    /// seed. While shuffled, a stop badge shows on hover or keyboard focus.
+    fn paint_shuffle(&mut self, ui: &mut Ui, rect: Rect) {
+        const SPIN_SECONDS: f32 = 0.5;
+        let colors = chrome::palette(ui.ctx());
+        let active = self.shuffle_seed.is_some();
+        let spin = self
+            .shuffle_spin
+            .map(|start| start.elapsed().as_secs_f32() / SPIN_SECONDS)
+            .filter(|progress| *progress < 1.);
+        if spin.is_none() {
+            self.shuffle_spin = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+        let turn = spin.map_or(0., |progress| 1. - (1. - progress).powi(3));
+        let button = ChromeButton {
+            style: ButtonStyle::Field,
+            selected: active,
+            turn,
+            ..ChromeButton::icon(
+                if active {
+                    "Shuffle again"
+                } else {
+                    "Shuffle the results"
+                },
+                Icon::Dice,
+            )
+        };
+        let response = button.show(ui, rect, "shuffle");
+        if response.clicked() {
+            self.shuffle_seed = Some(curation::new_seed());
+            self.shuffle_spin = workspace::wants_motion().then(Instant::now);
+            self.refresh();
+        }
+        if !active {
+            return;
+        }
+        let badge = Rect::from_center_size(rect.right_top() + vec2(-1., 1.), vec2(16., 16.));
+        let near = ui
+            .input(|input| input.pointer.hover_pos())
+            .is_some_and(|pointer| rect.expand(6.).contains(pointer));
+        let stop_id = ui.scope_id().with("stop shuffle");
+        if !(near || response.has_focus() || ui.memory(|memory| memory.has_focus(stop_id))) {
+            return;
+        }
+        let stop = ui
+            .interact(badge, stop_id, egui::Sense::click())
+            .on_hover_text("Stop shuffling");
+        let p = ui.painter();
+        p.circle_filled(badge.center(), 8., colors.raised);
+        p.circle_stroke(
+            badge.center(),
+            8.,
+            Stroke::new(
+                1.,
+                if stop.hovered() || stop.has_focus() {
+                    colors.dim
+                } else {
+                    colors.divider
+                },
+            ),
+        );
+        chrome::icon(p, badge.center(), Icon::Close, colors.secondary, false);
+        if stop.clicked() {
+            self.shuffle_seed = None;
+            self.shuffle_spin = None;
+            self.refresh();
+        }
+    }
+
     fn paint_toolbar(&mut self, ui: &mut Ui, region: Rect) {
         let colors = chrome::palette(ui.ctx());
         let p = ui.painter();
         p.rect_filled(region, 0., colors.toolbar);
+        let chip_rows = self.omnibox.extra_height();
         p.hline(
             region.x_range(),
-            region.top() + 53.5,
+            region.top() + 53.5 + chip_rows,
             Stroke::new(1., colors.divider),
         );
         p.hline(
@@ -1353,7 +1587,10 @@ impl Browser {
                     .as_ref()
                     .map_or_else(|| scope.to_owned(), |path| path.display().to_string()),
             );
-        egui::Popup::menu(&scope_button).show_animated(|ui| {
+        let popup = egui::Popup::menu(&scope_button);
+        #[cfg(feature = "screenshot")]
+        let popup = screenshot::open_popup(popup, ui.ctx(), "folder-picker");
+        popup.show_animated(|ui| {
             let (_, row) = ui.allocate_space(vec2(238., CONTROL_HEIGHT));
             if ChromeButton::labeled("All samples", None)
                 .show(ui, row, "all samples")
@@ -1400,15 +1637,19 @@ impl Browser {
             }
             self.refresh();
         }
-        let filter_width = if self.workspace.filters.count() == 0 {
-            86.
-        } else {
-            102.
-        };
+        let filter_width =
+            ChromeButton::labeled("Filters", Some(Icon::Filters)).label_width(ui.painter());
         let favorites_left = right - CONTROL_HEIGHT;
-        let filters_left = favorites_left - CONTROL_GAP - filter_width;
+        let shuffle_left = favorites_left - CONTROL_GAP - CONTROL_HEIGHT;
+        let filters_left = shuffle_left - CONTROL_GAP - filter_width;
         let search_left = scope_rect.right() + CONTROL_GAP;
-        let search = rect(search_left, filters_left - CONTROL_GAP - search_left);
+        let search = Rect::from_min_size(
+            pos2(search_left, bar_y),
+            vec2(
+                filters_left - CONTROL_GAP - search_left,
+                CONTROL_HEIGHT + chip_rows,
+            ),
+        );
         let scope = self.workspace.folder.as_deref();
         if self.omnibox.show(
             ui,
@@ -1435,6 +1676,7 @@ impl Browser {
             self.workspace.favorites = !self.workspace.favorites;
             self.refresh();
         }
+        self.paint_shuffle(ui, rect(shuffle_left, CONTROL_HEIGHT));
 
         let status = if let Some(notice) = &self.notice {
             notice.clone()
@@ -1452,8 +1694,10 @@ impl Browser {
                 count => format!("{count} samples"),
             }
         };
-        let caption =
-            Rect::from_min_max(pos2(left, region.top() + 54.), pos2(right, region.bottom()));
+        let caption = Rect::from_min_max(
+            pos2(left, region.top() + 54. + chip_rows),
+            pos2(right, region.bottom()),
+        );
         let mut status_bounds = caption;
         if compact && let Some(label) = self.omnibox.compact_preview(&self.workspace.filters) {
             let width = ChromeButton::labeled(&label, None)
@@ -1583,7 +1827,9 @@ impl eframe::App for Browser {
             Err(error) => self.notice = Some(error),
             _ => {}
         }
-        if self.loading.is_none() && self.analysis.take_reload() {
+        if self.loading.is_none()
+            && (self.analysis.take_reload() | std::mem::take(&mut self.needs_reload))
+        {
             self.load_library(ctx, None);
         }
         let indexed = self.analysis.take_indexed();
@@ -1604,16 +1850,27 @@ impl eframe::App for Browser {
                 .as_ref()
                 .is_some_and(|picker| picker.pending == Some(edit.ticket));
             match edit.result {
-                Ok(samples) => {
+                Ok(outcome) => {
                     if applies_tags {
                         self.tag_picker = None;
                     }
-                    for sample in samples {
+                    let changed = outcome.reload || !outcome.samples.is_empty();
+                    for sample in outcome.samples {
                         self.inspector.patch(&sample);
                         edited |= self.library.patch_metadata(sample).is_some();
                     }
+                    self.needs_reload |= outcome.reload;
+                    if let Some(toast) = self.pending_toasts.remove(&edit.ticket)
+                        && changed
+                    {
+                        self.toast = Some(curation::Toast::new(toast));
+                    }
+                    if !outcome.notices.is_empty() {
+                        self.notice = Some(outcome.notices.join(" "));
+                    }
                 }
                 Err(error) => {
+                    self.pending_toasts.remove(&edit.ticket);
                     if let Some(picker) = &mut self.tag_picker
                         && applies_tags
                     {
@@ -1658,7 +1915,14 @@ impl eframe::App for Browser {
             self.loading = None;
             self.scanned = None;
             match result {
-                Ok(library) => self.set_library(library),
+                Ok(library) => {
+                    self.library_error = None;
+                    self.set_library(library);
+                }
+                Err(error) if self.library.roots.is_empty() => match &mut self.library_error {
+                    Some(screen) => screen.set_detail(error),
+                    None => self.library_error = Some(library_error::LibraryError::new(error)),
+                },
                 Err(error) => self.notice = Some(error),
             }
         }
@@ -1847,7 +2111,10 @@ impl eframe::App for Browser {
             let mut add = false;
             let mut open_settings = false;
             let mut manage_tags = false;
-            egui::Popup::menu(&response).show_animated(|ui| {
+            let popup = egui::Popup::menu(&response);
+            #[cfg(feature = "screenshot")]
+            let popup = screenshot::open_popup(popup, ui.ctx(), "library-actions");
+            popup.show_animated(|ui| {
                 let (_, row) = ui.allocate_space(vec2(150., CONTROL_HEIGHT));
                 if ChromeButton::labeled("Add library…", Some(Icon::FolderOpen))
                     .show(ui, row, "add library")
@@ -1909,10 +2176,12 @@ impl eframe::App for Browser {
             colors.results,
         );
         if self.library.roots.is_empty() {
-            self.first_launch(
-                ui,
-                Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
-            );
+            let region = Rect::from_min_max(pos2(view.left(), title.bottom()), view.max);
+            if self.library_error.is_some() {
+                self.show_library_error(ui, region);
+            } else {
+                self.first_launch(ui, region);
+            }
             self.fade_workspace(
                 ui,
                 Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),
@@ -1973,7 +2242,7 @@ impl eframe::App for Browser {
         } else {
             view.left()
         };
-        let top = title.bottom() + 90.;
+        let top = title.bottom() + 90. + self.omnibox.extra_height();
         self.paint_toolbar(
             ui,
             Rect::from_min_max(pos2(left, title.bottom()), pos2(right, top)),
@@ -1990,7 +2259,7 @@ impl eframe::App for Browser {
             matches: &self.visible,
             selected: self.chosen,
             selected_ids: &self.selected_ids,
-            sort: self.workspace.sort,
+            sort: self.shuffle_seed.is_none().then_some(self.workspace.sort),
             position: if duration > 0. {
                 self.position / duration
             } else {
@@ -2020,10 +2289,17 @@ impl eframe::App for Browser {
             &mut self.workspace.columns,
         ) {
             Some(TableAction::Sort(column)) => {
+                let current = self.workspace.sort;
+                let same = column == current.0 && self.shuffle_seed.is_none();
                 self.workspace.sort = (
                     column,
-                    column == self.workspace.sort.0 && !self.workspace.sort.1,
+                    if same {
+                        !current.1
+                    } else {
+                        column == library::Column::Uses
+                    },
                 );
+                self.shuffle_seed = None;
                 self.refresh();
             }
             Some(TableAction::Select(index, modifiers)) => self.select_row(index, modifiers),
@@ -2050,12 +2326,12 @@ impl eframe::App for Browser {
                 {
                     self.select(index, false);
                 }
-                let paths = self
+                let (paths, ids): (Vec<_>, Vec<_>) = self
                     .sample_targets(index)
                     .filter(|sample| sample.row.missing == 0 && sample.row.availability == "local")
-                    .map(|sample| sample.path.clone())
-                    .collect();
-                self.drag_files(frame, paths);
+                    .map(|sample| (sample.path.clone(), i64::from(sample.row.id)))
+                    .unzip();
+                self.drag_files(frame, paths, ids);
             }
             Some(TableAction::Favorite(index)) => self.favorite(index),
             Some(TableAction::Menu(index, command)) => {
@@ -2115,7 +2391,12 @@ impl eframe::App for Browser {
         if gesture.drag_clip
             && let Some(path) = self.drag_clip.clone()
         {
-            self.drag_files(frame, vec![path]);
+            let ids = self
+                .chosen
+                .map(|index| i64::from(self.library.samples[index].row.id))
+                .into_iter()
+                .collect();
+            self.drag_files(frame, vec![path], ids);
         }
         self.handle_preview(ui.ctx(), action, gesture);
         self.prepare_drag_clip(ui.input(|input| input.pointer.primary_down()));
@@ -2134,7 +2415,7 @@ impl Browser {
         if self
             .tag_picker
             .as_mut()
-            .is_some_and(|picker| picker.show(ui.ctx(), &mut self.edits))
+            .is_some_and(|picker| picker.show(ui.ctx(), &self.edits.sender))
         {
             self.tag_picker = None;
         }
@@ -2179,6 +2460,25 @@ impl Browser {
                 self.remove_sample = None;
             }
         }
+        if let Some(dialog) = &self.trash_dialog {
+            let (close, confirm) = dialog.show(ui.ctx());
+            if confirm {
+                let ids = dialog.ids.clone();
+                let toast = format!("Moved {} to the Trash", curation::count_label(ids.len()));
+                self.trash_dialog = None;
+                self.trash_samples(ids, toast);
+            } else if close {
+                self.trash_dialog = None;
+            }
+        }
+        if let Some(toast) = &self.toast {
+            let (expired, undo) = toast.show(ui, region);
+            if undo {
+                self.step_history(false);
+            } else if expired {
+                self.toast = None;
+            }
+        }
         if let Err(error) = self.analysis.show_new_files(ui, region) {
             self.notice = Some(error);
         }
@@ -2194,6 +2494,7 @@ impl Browser {
             && self.tag_picker.is_none()
             && self.remove_folder.is_none()
             && self.remove_sample.is_none()
+            && self.trash_dialog.is_none()
             && self.custom_analysis.is_none()
             && let Some(version) = self.updates.show_prompt(ui.ctx())
             && self
