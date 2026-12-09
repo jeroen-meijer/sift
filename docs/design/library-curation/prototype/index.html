@@ -553,7 +553,7 @@ document.addEventListener('dragend', e => { const r = win.getBoundingClientRect(
 $('#simdrag').onclick = () => { if (S.sel.size) addUse([...S.sel]); };
 
 // Preset states
-const PRESETS = {
+const PRESETS = new Map(Object.entries({
   'Library': () => reset(),
   'Hide menu': () => { reset(); S.sel=new Set([12]); renderList(); const r = document.querySelector('.row[data-id="12"]').getBoundingClientRect(); openMenu({kind:'row'}, r.left+360, r.top+20); },
   'Filters menu': () => { reset(); const r=$('#filters').getBoundingClientRect(); openMenu({kind:'filters'}, r.right-250, r.bottom+6); },
@@ -573,16 +573,21 @@ const PRESETS = {
   'Reset all uses': () => { reset(); S.dlg={kind:'reset'}; renderDialog(); },
   'Toast': () => { reset(); S.sel=new Set([12]); renderList(); toast('Hid 1 sample','Undo',()=>{}); },
   'Trash toast': () => { reset(); S.sel=new Set([7]); renderList(); openDelete(); },
-};
+}));
 function reset() {
   clearInterval(cdTimer); clearTimeout(toastTimer); closeMenu(); S.dlg=null; S.settings=false; S.toast=null; S.undo=[]; S.pending=null; S.mode='exclude'; S.type='all'; S.q=''; $('#q').value=''; S.seed=null; S.sort={col:'name',dir:1}; S.sel=new Set([1]); S.anchor=1; S.cols=new Set(['type','bpm','key','wave','time','tags']);
   document.querySelectorAll('#dice .x-badge').forEach(b=>{b.style.opacity='';b.style.pointerEvents='';});
   renderDialog(); renderToast(); renderChips(); renderDice(); renderList();
 }
-$('#presets').innerHTML = Object.keys(PRESETS).map(k=>`<button data-p="${k}">${k}</button>`).join('');
-$('#notes').addEventListener('click', e => { const p = e.target.dataset.p, w = e.target.dataset.w; if (p) PRESETS[p](); if (w) { S.narrow = w==='narrow'; win.classList.toggle('narrow', S.narrow); document.querySelectorAll('[data-w]').forEach(b=>b.classList.toggle('on', b.dataset.w===w)); renderList(); } });
+$('#presets').innerHTML = [...PRESETS.keys()].map(k=>`<button data-p="${k}">${k}</button>`).join('');
+$('#notes').addEventListener('click', e => { const p = e.target.dataset.p, w = e.target.dataset.w; PRESETS.get(p)?.(); if (w) { S.narrow = w==='narrow'; win.classList.toggle('narrow', S.narrow); document.querySelectorAll('[data-w]').forEach(b=>b.classList.toggle('on', b.dataset.w===w)); renderList(); } });
 reset();
-const hashP = decodeURIComponent(location.hash.slice(1)); if (PRESETS[hashP]) PRESETS[hashP]();
+try {
+  const presetName = decodeURIComponent(location.hash.slice(1));
+  PRESETS.get(presetName)?.();
+} catch (error) {
+  if (!(error instanceof URIError)) throw error;
+}
 if (location.search.includes('narrow')) { S.narrow=true; win.classList.add('narrow'); renderList(); }
 </script>
 </body>

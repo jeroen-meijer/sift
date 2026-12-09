@@ -16,6 +16,7 @@
 - chore: capture Sift's views, settings and popups into a local gallery with `just screenshot-gallery`, or one of them with `just screenshot-scene`
 - ci: run macOS and Windows checks when the system Trash integration changes
 - docs: use previous Sift releases as examples when drafting public release notes
+- docs: open prototype presets only when the link names a preset
 
 ## 1.1.0
 
