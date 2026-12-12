@@ -72,7 +72,9 @@
     const instructions = document.querySelector("#instructions");
     const initialInstructions = instructions.textContent;
     function loadScenario() {
-      preview.src = "app.html?state=" + scenario.value;
+      const url = new URL("app.html", document.baseURI);
+      url.searchParams.set("state", scenario.value);
+      preview.src = url.href;
       instructions.textContent = initialInstructions;
     }
     scenario.addEventListener("change", loadScenario);
