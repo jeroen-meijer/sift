@@ -94,6 +94,13 @@ pub struct Detail<'a> {
     pub display: Display<'a>,
 }
 
+pub struct DetailResponse {
+    pub action: Option<Action>,
+    pub gesture: Gesture,
+    pub resize: f32,
+    pub waveform: Option<Rect>,
+}
+
 impl Detail<'_> {
     pub fn show(
         self,
@@ -101,7 +108,7 @@ impl Detail<'_> {
         region: Rect,
         menu: &mut SampleMenu,
         round_bpm: &mut bool,
-    ) -> (Option<Action>, Gesture, f32) {
+    ) -> DetailResponse {
         let colors = chrome::palette(ui.ctx());
         let painter = ui.painter();
         painter.rect_filled(region, 0., colors.preview);
@@ -142,7 +149,12 @@ impl Detail<'_> {
                 13.,
                 colors.dim,
             );
-            return (None, Gesture::default(), resize);
+            return DetailResponse {
+                action: None,
+                gesture: Gesture::default(),
+                resize,
+                waveform: None,
+            };
         };
         let favorite = sample.favorite != 0;
         let header_y = region.top() + 21.5;
@@ -210,6 +222,7 @@ impl Detail<'_> {
         );
         let pos = self.display.position;
         let duration = self.display.duration;
+        let waveform = (duration > 0. && self.display.wave.is_some()).then_some(wave_rect);
         let gesture = waveform::waveform(ui, wave_rect, self.display);
 
         let controls_y = region.bottom() - 20.;
@@ -343,7 +356,12 @@ impl Detail<'_> {
                 }
             }
         });
-        (action, gesture, resize)
+        DetailResponse {
+            action,
+            gesture,
+            resize,
+            waveform,
+        }
     }
 }
 

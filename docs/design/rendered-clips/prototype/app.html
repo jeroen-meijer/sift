@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sift</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --surface-results: #111215;
+      --surface-raised: #202227;
+      --surface-well: #101115;
+      --surface-hover: #25272e;
+      --surface-pressed: #263951;
+      --surface-active: #1d2c44;
+      --border: #2e3037;
+      --text: #eeeff1;
+      --text-secondary: #b8bbc4;
+      --text-error: #f0acae;
+      --fill-primary: #233954;
+      --text-primary: #99c5ff;
+      --focus: #99c5ff;
+      --scrim: rgb(0 0 0 / 39%);
+      --selection: rgb(118 166 242 / 16%);
+      --sidebar-width: 17.15vw;
+      --preview-height: 17.65vw;
+      --preview-heading-height: 3.125vw;
+      --wave-top-from-bottom: 13.28vw;
+      --wave-bottom: 3.28vw;
+      --wave-left: 18.36vw;
+      --wave-right: 1.17vw;
+      --selection-label-width: 8.9vw;
+      --selection-label-offset: .75vw;
+      --selection-label-text: clamp(11px, 1.02vw, 13px);
+      --capture: url("../screenshots/current-full-no-range.png");
+      --selected-capture: url("../screenshots/current-full.png");
+      font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--surface-results); color: var(--text); overflow: hidden; }
+    .window { position: fixed; inset: 0; overflow: hidden; isolation: isolate; }
+    .window::before, .window::after {
+      content: ""; position: absolute; inset: 0; z-index: -1;
+      background: var(--capture) top center / 100% auto no-repeat;
+    }
+    .window::after { top: auto; height: var(--preview-height); background-position: bottom center; }
+    .window.empty { --capture: url("../screenshots/current-empty.png"); }
+    .window.empty::before { background-size: cover; background-position: center; }
+    .window.empty::after { display: none; }
+    button { font: inherit; color: var(--text-secondary); height: 30px; padding: 0 11px; background: var(--surface-well); border: 0; border-radius: 8px; }
+    button:hover { color: var(--text); background: var(--surface-hover); }
+    button:active { background: var(--surface-pressed); }
+    button:focus-visible, input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+    button:disabled { opacity: .48; }
+    .primary { color: var(--text-primary); background: var(--fill-primary); }
+    .primary:hover:not(:disabled) { color: var(--text-primary); background: color-mix(in srgb, var(--fill-primary) 94%, var(--text)); }
+    .primary:active:not(:disabled) { background: color-mix(in srgb, var(--fill-primary) 87%, black); }
+    .primary:focus-visible { outline: 1px solid var(--text-primary); outline-offset: -3px; }
+    .target { position: absolute; padding: 0; border-radius: 2px; background: transparent !important; color: transparent; }
+    .waveform {
+      left: var(--wave-left); right: var(--wave-right); bottom: var(--wave-bottom);
+      height: calc(var(--wave-top-from-bottom) - var(--wave-bottom));
+      cursor: crosshair; touch-action: none;
+    }
+    .waveform[data-cursor="grab"] { cursor: grab; }
+    .waveform[data-cursor="resize"] { cursor: ew-resize; }
+    .selection { position: absolute; inset-block: 0; border: 1px solid var(--focus); background: var(--selection); pointer-events: none; }
+    .selection::before, .selection::after {
+      content: ""; position: absolute; top: 50%; width: 3.5px; height: 23px;
+      background: var(--focus); border-radius: 2px; transform: translate(-50%, -50%);
+    }
+    .selection::before { left: 0; }
+    .selection::after { left: 100%; }
+    .selection-heading {
+      position: absolute; left: var(--sidebar-width); right: 0; height: var(--preview-heading-height);
+      bottom: calc(var(--preview-height) - var(--preview-heading-height)); pointer-events: none;
+      background: var(--selected-capture) right 0 bottom calc(var(--preview-heading-height) - var(--preview-height)) / 100vw auto no-repeat;
+    }
+    .selection-heading span {
+      position: absolute; top: var(--selection-label-offset); right: 2.95vw;
+      width: var(--selection-label-width); height: calc(var(--preview-heading-height) * .49);
+      display: grid; align-content: center; padding-left: 1px;
+      background: var(--surface-raised); color: var(--text-secondary);
+      font-size: var(--selection-label-text); font-variant-numeric: tabular-nums;
+    }
+    .tip {
+      position: absolute; z-index: 1; bottom: calc(var(--wave-top-from-bottom) + 1px);
+      width: max-content; max-width: calc(100vw - var(--sidebar-width) - 16px);
+      padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--surface-raised); color: var(--text); line-height: 16px;
+      pointer-events: none;
+    }
+    .tip:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+    .tip-icon {
+      flex: 0 0 14px; height: 14px; border: 1px solid var(--text-primary); border-radius: 50%;
+      color: var(--text-primary); font-size: 10px; font-weight: 650; line-height: 12px; text-align: center;
+    }
+    .tip::after {
+      content: ""; position: absolute; top: calc(100% - 3px); left: var(--tail);
+      width: 7px; height: 7px; background: inherit; border: solid var(--border); border-width: 0 1px 1px 0;
+      transform: translateX(-50%) rotate(45deg);
+    }
+    .settings-target { left: 10px; bottom: 8px; width: 86px; height: 27px; }
+    h2, p { margin: 0; }
+    h2 { font-size: 15px; font-weight: 650; }
+    dialog { color: var(--text); overflow: visible; }
+    dialog::backdrop { background: var(--scrim); }
+    .panel { padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); }
+    #picker {
+      width: min(442px, calc(100vw - 24px));
+      max-width: none; margin: 0; position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .panel-header { height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .panel-header [tabindex="-1"]:focus { outline: none; }
+    .close { position: relative; width: 26px; height: 26px; padding: 0; background: transparent; border-radius: 5px; }
+    .close::before, .close::after { content: ""; position: absolute; top: 12px; left: 7px; width: 12px; height: 1px; background: currentColor; transform: rotate(45deg); }
+    .close::after { transform: rotate(-45deg); }
+    .body { padding: 14px 16px 16px; }
+    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .notice, .folder-card {
+      position: absolute; right: 12px; bottom: calc(var(--preview-height) + 8px);
+      z-index: 1;
+    }
+    .notice { padding: 9px 11px; max-width: calc(100vw - 24px); pointer-events: none; }
+    .notice:empty { display: none; }
+    .folder-card { width: min(392px, calc(100vw - 24px)); padding: 12px; }
+    .folder-card h2 { margin-bottom: 6px; }
+    .folder-card .message { min-height: 2lh; }
+    .folder-card .message[data-error="true"] { color: var(--text-error); }
+    .folder-card .actions { margin-top: 9px; }
+    .folders { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; border: 0; }
+    .folders label { position: relative; display: block; }
+    .folders input { position: absolute; opacity: 0; }
+    .folders span { display: block; padding: 7px 10px; border-radius: 5px; overflow-wrap: anywhere; }
+    .folders label:hover span { background: var(--surface-hover); }
+    .folders input:checked + span { background: var(--surface-active); color: var(--text-primary); }
+    .settings { padding: 0; background: none; border: 0; width: min(762px, calc(100vw - 24px), calc((100vh - 24px) * 1.268)); max-width: none; max-height: none; }
+    .settings img { display: block; width: 100%; height: auto; }
+    .settings .target { top: 1%; right: 1.5%; width: 5%; min-width: 23px; height: 5.5%; min-height: 23px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 700px) {
+      :root {
+        --sidebar-width: 0px; --preview-height: 46.875vw; --preview-heading-height: 8.55vw;
+        --wave-top-from-bottom: 35.42vw; --wave-bottom: 15.94vw;
+        --wave-left: 3.125vw; --wave-right: 3.125vw;
+        --selection-label-width: 24.7vw; --selection-label-offset: 2.04vw;
+        --selection-label-text: clamp(11px, 2.71vw, 13px);
+        --capture: url("../screenshots/current-compact-no-range.png");
+        --selected-capture: url("../screenshots/current-compact.png");
+      }
+      .selection-heading span { right: 6.65vw; }
+      .settings-target { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="window" aria-label="Sift sample library preview">
+    <div id="selection-heading" class="selection-heading" aria-hidden="true" hidden>
+      <span id="selection-length"></span>
+    </div>
+    <button class="target waveform" id="waveform" type="button" aria-label="Waveform preview. Drag to select. Enter simulates the next gesture.">
+      <span class="selection" id="selection" hidden></span>
+    </button>
+    <p id="drag-tip" class="tip" hidden><span class="tip-icon" aria-hidden="true">i</span><span id="drag-tip-text">Drag to your DAW or a folder</span></p>
+    <div id="announcement" class="sr-only" role="status"></div>
+    <section class="panel folder-card" id="folder-card" aria-labelledby="folder-title" hidden>
+      <h2 id="folder-title">Choose where dragged clips go</h2>
+      <p class="message" id="message" role="status">Audio can go missing from projects that link to clips in Sift’s cache if the cache is cleared.</p>
+      <div class="actions">
+        <button type="button" id="keep">Keep using cache</button>
+        <button type="button" class="primary" id="choose">Choose folder…</button>
+      </div>
+    </section>
+    <button class="target settings-target" type="button" aria-label="Settings" id="open-settings"></button>
+    <div class="panel notice" id="notice" role="status"></div>
+  </main>
+
+  <dialog class="panel" id="picker" aria-labelledby="picker-title">
+    <header class="panel-header">
+      <h2 id="picker-title" tabindex="-1">Choose a clip folder</h2>
+      <button class="close" type="button" aria-label="Cancel folder picker" id="close-picker"></button>
+    </header>
+    <div class="body">
+      <fieldset class="folders">
+        <legend class="sr-only">Available folders</legend>
+        <label><input name="folder" type="radio" value="clips"><span>Music / Sift Clips</span></label>
+        <label><input name="folder" type="radio" value="project"><span>Music / Records / Afterhours demos / Audio / Samples and renders</span></label>
+        <label><input name="folder" type="radio" value="locked"><span>Studio Archive / Shared samples</span></label>
+      </fieldset>
+      <div class="actions">
+        <button type="button" id="cancel-picker">Cancel</button>
+        <button type="button" class="primary" id="use-folder" disabled>Choose</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="settings" id="settings" aria-label="Current Sift Settings, Analysis">
+    <img src="../screenshots/current-settings.png" alt="Settings → Analysis. The Clip cache row has the current folder and Change folder and Clear default cache buttons.">
+    <button class="target" id="close-settings" type="button" aria-label="Close settings"></button>
+  </dialog>
+
+  <script>
+    const byId = id => document.getElementById(id);
+    const windowView = document.querySelector(".window");
+    const waveform = byId("waveform");
+    const selection = byId("selection");
+    const selectionHeading = byId("selection-heading");
+    const selectionLength = byId("selection-length");
+    const dragTip = byId("drag-tip");
+    const announcement = byId("announcement");
+    const folderCard = byId("folder-card");
+    const picker = byId("picker");
+    const settings = byId("settings");
+    const message = byId("message");
+    const notice = byId("notice");
+    const useFolder = byId("use-folder");
+    const choose = byId("choose");
+    const keep = byId("keep");
+    const explanation = message.textContent;
+    const failed = "Couldn’t write to that folder. Choose another.";
+    const state = new URLSearchParams(location.search).get("state") || "ready";
+    const defaultRegion = [0.25, 0.625];
+    const duration = 40 / 11;
+    const edgeSize = 7;
+    let preference = state === "custom" ? "folder" : "";
+    let region = null;
+    let tipSeen = false;
+    let choicePending = false;
+    let checking = false;
+    let gesture;
+    let noticeTimeout;
+
+    function showNotice(text, persistent = false) {
+      clearTimeout(noticeTimeout);
+      notice.textContent = text;
+      if (!persistent) noticeTimeout = setTimeout(() => { notice.textContent = ""; }, 4800);
+    }
+
+    function paintRegion(value) {
+      selection.hidden = selectionHeading.hidden = !value;
+      if (!value) return;
+      const [start, end] = value;
+      selection.style.left = 100 * start + "%";
+      selection.style.width = 100 * (end - start) + "%";
+      selectionLength.textContent = "Selection " + (duration * (end - start)).toFixed(3) + " s";
+    }
+
+    function dragAreaWidth(value) {
+      return value ? (value[1] - value[0]) * waveform.clientWidth - 2 * edgeSize : 0;
+    }
+
+    function positionTip() {
+      if (dragTip.hidden || !region) return;
+      const waveBounds = waveform.getBoundingClientRect();
+      const center = waveBounds.left + waveBounds.width * (region[0] + region[1]) / 2;
+      const sidebar = selectionHeading.getBoundingClientRect().left;
+      const width = dragTip.offsetWidth;
+      const left = Math.max(sidebar + 8, Math.min(center - width / 2, windowView.clientWidth - width - 8));
+      dragTip.style.left = left + "px";
+      dragTip.style.setProperty("--tail", center - left - 1 + "px");
+    }
+
+    function setRegion(value, teach = false) {
+      region = value;
+      paintRegion(value);
+      folderCard.hidden = !choicePending || !value;
+      if (!value) dragTip.hidden = true;
+      if (teach && !tipSeen && !choicePending && dragAreaWidth(value) > 0) {
+        tipSeen = true;
+        dragTip.hidden = false;
+        announcement.textContent = byId("drag-tip-text").textContent;
+        positionTip();
+      }
+    }
+
+    function showPicker() {
+      picker.querySelectorAll("input").forEach(option => { option.checked = false; });
+      useFolder.disabled = true;
+      picker.showModal();
+      byId("picker-title").focus();
+    }
+
+    function closePicker() {
+      picker.close();
+      choose.focus();
+    }
+
+    function finish(choice, persistent = false) {
+      preference = choice;
+      choicePending = false;
+      folderCard.hidden = true;
+      if (region) waveform.focus();
+      const text = (choice === "folder" ? "Clip folder set. " : "") + (region ? "Drag the selection again." : "");
+      showNotice(text.trim(), persistent);
+    }
+
+    function setChecking(active) {
+      checking = active;
+      choose.disabled = keep.disabled = active;
+      message.textContent = active ? "Checking folder…" : explanation;
+      message.dataset.error = "false";
+    }
+
+    function showFolderError() {
+      message.textContent = failed;
+      message.dataset.error = "true";
+    }
+
+    function startClipDrag() {
+      if (checking) return;
+      dragTip.hidden = true;
+      showNotice("");
+      if (preference) {
+        window.parent.postMessage("sift-preview-clip-drag", "*");
+        return;
+      }
+      if (!choicePending) {
+        choicePending = true;
+        folderCard.hidden = false;
+        announcement.textContent = "Choose where dragged clips go. Keep using cache or choose a folder.";
+      }
+    }
+
+    function waveTime(event) {
+      const bounds = waveform.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    }
+
+    function dragAction(time, freeTime) {
+      if (!region) return { fixed: time };
+      const [start, end] = region;
+      const left = Math.abs(time - start) * waveform.clientWidth;
+      const right = Math.abs(time - end) * waveform.clientWidth;
+      if (Math.min(left, right) <= edgeSize) return { fixed: left <= right ? end : start, resize: true };
+      if (time > start && time < end && !freeTime) return { clip: true };
+      return { fixed: time };
+    }
+
+    function drawnRegion(fixed, time) {
+      return [Math.min(fixed, time), Math.max(fixed, time)];
+    }
+
+    waveform.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      dragTip.hidden = true;
+      const action = dragAction(waveTime(event), event.shiftKey);
+      gesture = { ...action, x: event.clientX, y: event.clientY, moved: false };
+      waveform.setPointerCapture(event.pointerId);
+    });
+
+    waveform.addEventListener("pointermove", event => {
+      const time = waveTime(event);
+      if (!gesture) {
+        const action = dragAction(time, event.shiftKey);
+        waveform.dataset.cursor = action.clip ? "grab" : action.resize ? "resize" : "select";
+        return;
+      }
+      if (gesture.clipStarted) return;
+      if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 4) return;
+      gesture.moved = true;
+      if (gesture.clip) {
+        gesture.clipStarted = true;
+        startClipDrag();
+      } else {
+        paintRegion(drawnRegion(gesture.fixed, time));
+      }
+    });
+
+    waveform.addEventListener("pointerup", event => {
+      if (!gesture) return;
+      if (gesture.moved && !gesture.clip) {
+        const drawn = drawnRegion(gesture.fixed, waveTime(event));
+        setRegion(drawn[1] - drawn[0] > .001 ? drawn : null, true);
+      } else if (!gesture.moved) {
+        setRegion(null);
+      }
+      gesture = undefined;
+    });
+    waveform.addEventListener("pointercancel", () => {
+      gesture = undefined;
+      paintRegion(region);
+    });
+    waveform.addEventListener("click", event => {
+      if (event.detail !== 0) return;
+      if (dragAreaWidth(region) > 0) startClipDrag();
+      else setRegion(defaultRegion, true);
+    });
+    new ResizeObserver(positionTip).observe(waveform);
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !picker.open && !settings.open && region) {
+        setRegion(null);
+        gesture = undefined;
+      }
+    });
+    choose.addEventListener("click", showPicker);
+    for (const id of ["close-picker", "cancel-picker"]) byId(id).addEventListener("click", closePicker);
+    picker.addEventListener("cancel", event => {
+      event.preventDefault();
+      closePicker();
+    });
+    picker.addEventListener("change", () => { useFolder.disabled = false; });
+    useFolder.addEventListener("click", () => {
+      const folder = picker.querySelector("input:checked").value;
+      closePicker();
+      setChecking(true);
+      setTimeout(() => {
+        setChecking(false);
+        if (folder === "locked") {
+          showFolderError();
+          if (!folderCard.hidden) choose.focus();
+        } else {
+          finish("folder");
+        }
+      }, 500);
+    });
+    keep.addEventListener("click", () => finish("cache"));
+    byId("open-settings").addEventListener("click", () => {
+      dragTip.hidden = true;
+      settings.showModal();
+    });
+    byId("close-settings").addEventListener("click", () => settings.close());
+
+    if (["tip", "edge", "custom"].includes(state)) {
+      setRegion(state === "edge" ? [.91, 1] : defaultRegion, true);
+    }
+    if (["later", "prompt", "error", "picker", "checking", "saved", "cache"].includes(state)) {
+      tipSeen = true;
+      setRegion(defaultRegion);
+    }
+    if (["prompt", "error", "picker", "checking"].includes(state)) {
+      startClipDrag();
+      if (state === "error") showFolderError();
+      if (state === "picker") showPicker();
+      if (state === "checking") {
+        setChecking(true);
+        setTimeout(() => {
+          setChecking(false);
+          finish("folder");
+        }, 2200);
+      }
+    }
+    if (state === "settings") settings.showModal();
+    if (state === "saved" || state === "cache") finish(state === "saved" ? "folder" : "cache", true);
+    if (state === "empty") {
+      windowView.classList.add("empty");
+      waveform.hidden = true;
+      byId("open-settings").hidden = true;
+    }
+  </script>
+</body>
+</html>

@@ -1,5 +1,8 @@
 ## Upcoming
 
+- style(ui): use light text on a dark tint for primary buttons in dark themes
+- feat(clip): show how to drag a waveform selection and ask where to save clips before the first drag out
+
 ## 1.2.0
 
 - feat(library): hide samples from the right-click menu or with H. Hidden samples stay out of results until Hidden in Filters is set to Show or Only, where they show dimmed with an eye icon

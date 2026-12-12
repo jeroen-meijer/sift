@@ -217,6 +217,7 @@ fn step_secs(duration: f64, width: f32) -> f64 {
 
 #[derive(Default)]
 pub struct Gesture {
+    pub started: bool,
     pub seek: Option<f64>,
     pub drag: Option<(f64, f64)>,
     pub drag_clip: bool,
@@ -250,7 +251,7 @@ pub struct Display<'a> {
     pub duration: f64,
     pub position: f64,
     pub selection: Option<(f64, f64)>,
-    pub clip_ready: bool,
+    pub clip_drag_enabled: bool,
     pub grid: Option<SnapGrid>,
     pub message: &'a str,
     pub mono: bool,
@@ -270,6 +271,26 @@ enum DragAction {
     Clip,
 }
 
+const SELECTION_EDGE: f32 = 7.;
+
+fn waveform_body(rect: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.left() + 1., rect.top() + 15.),
+        rect.right_bottom() - egui::vec2(1., 1.),
+    )
+}
+
+fn time_x(body: Rect, duration: f64, time: f64) -> f32 {
+    body.left() + body.width() * (time / duration).clamp(0., 1.) as f32
+}
+
+pub fn clip_tip_anchor(rect: Rect, duration: f64, (start, end): (f64, f64)) -> Option<Pos2> {
+    let body = waveform_body(rect);
+    let left = time_x(body, duration, start);
+    let right = time_x(body, duration, end);
+    (right - left > 2. * SELECTION_EDGE).then(|| pos2((left + right) / 2., body.top()))
+}
+
 pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture {
     let colors = chrome::palette(ui.ctx());
     let response = ui
@@ -287,10 +308,7 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
         Stroke::new(1.0, colors.divider),
         egui::StrokeKind::Inside,
     );
-    let body = Rect::from_min_max(
-        pos2(rect.left() + 1., rect.top() + 15.),
-        rect.right_bottom() - egui::vec2(1., 1.),
-    );
+    let body = waveform_body(rect);
     p.hline(body.x_range(), body.top(), Stroke::new(1.0, colors.divider));
     if display.duration <= 0.0 || display.wave.is_none() {
         chrome::text(
@@ -304,11 +322,11 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
         return Gesture::default();
     }
     let duration = display.duration;
-    let x = |time: f64| body.left() + body.width() * (time / duration).clamp(0.0, 1.0) as f32;
+    let x = |time| time_x(body, duration, time);
     let fixed_edge = |pointer_x: f32, (start, end): (f64, f64)| {
         let left = (pointer_x - x(start)).abs();
         let right = (pointer_x - x(end)).abs();
-        (left.min(right) <= 7.).then_some(if left <= right { end } else { start })
+        (left.min(right) <= SELECTION_EDGE).then_some(if left <= right { end } else { start })
     };
     let time =
         |pos: Pos2| f64::from(((pos.x - body.left()) / body.width()).clamp(0., 1.)) * duration;
@@ -398,7 +416,7 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
         if let Some(pointer) = hover {
             if fixed_edge(pointer.x, (a, b)).is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-            } else if display.clip_ready && selected.contains(pointer) && !free_time {
+            } else if display.clip_drag_enabled && selected.contains(pointer) && !free_time {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
         }
@@ -442,11 +460,16 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
             input.pointer.primary_released(),
         )
     });
-    if let Some(origin) = pressed
-        && response.interact_rect.contains(origin)
-        && ui.ctx().layer_id_at(origin) == Some(response.layer_id)
-        && (response.is_pointer_button_down_on() || response.contains_pointer() || released)
-    {
+    let pressed = pressed.filter(|origin| {
+        response.interact_rect.contains(*origin)
+            && ui.ctx().layer_id_at(*origin) == Some(response.layer_id)
+            && (response.is_pointer_button_down_on() || response.contains_pointer() || released)
+    });
+    let event = Gesture {
+        started: pressed.is_some(),
+        ..Gesture::default()
+    };
+    if let Some(origin) = pressed {
         let action = display.selection.map_or_else(
             || DragAction::Range {
                 fixed: time(origin),
@@ -454,7 +477,7 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
             |(start, end)| {
                 if let Some(fixed) = fixed_edge(origin.x, (start, end)) {
                     DragAction::Range { fixed }
-                } else if display.clip_ready
+                } else if display.clip_drag_enabled
                     && !free_time
                     && origin.x > x(start)
                     && origin.x < x(end)
@@ -477,7 +500,7 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
         drag.filter(|_| down || released)
     });
     let Some((drag, pointer)) = selection_drag.zip(pointer) else {
-        return Gesture::default();
+        return event;
     };
     if drag.origin.distance(pointer) >= 4. {
         match drag.action {
@@ -487,24 +510,24 @@ pub fn waveform(ui: &mut egui::Ui, rect: Rect, display: Display<'_>) -> Gesture 
                     drag: Some((snap_time(fixed.min(moving)), snap_time(fixed.max(moving)))),
                     released,
                     free_time,
-                    ..Gesture::default()
+                    ..event
                 }
             }
             DragAction::Clip => {
                 ui.data_mut(|data| data.remove::<SelectionDrag>(anchor));
                 Gesture {
                     drag_clip: !released,
-                    ..Gesture::default()
+                    ..event
                 }
             }
         }
     } else if released && response.clicked() {
         Gesture {
             seek: Some(snap_time(time(pointer))),
-            ..Gesture::default()
+            ..event
         }
     } else {
-        Gesture::default()
+        event
     }
 }
 
@@ -513,6 +536,17 @@ mod tests {
     use super::*;
     use crate::detail::Snap;
     use egui::{Event, Modifiers, PointerButton, RawInput, vec2};
+
+    #[test]
+    fn clip_tip_targets_the_center_only_when_the_range_has_a_grab_area() {
+        let rect = Rect::from_min_size(pos2(10., 10.), vec2(402., 140.));
+        assert_eq!(clip_tip_anchor(rect, 10., (2., 4.)), Some(pos2(131., 25.)));
+        assert_eq!(
+            clip_tip_anchor(rect, 10., (9.5, 10.)),
+            Some(pos2(401., 25.))
+        );
+        assert!(clip_tip_anchor(rect, 10., (2., 2.3)).is_none());
+    }
 
     #[test]
     fn smooth_envelope_connects_disjoint_peak_ranges_without_moving_extrema() {
@@ -575,7 +609,7 @@ mod tests {
                         duration: wave.duration,
                         position: 0.,
                         selection,
-                        clip_ready: selection.is_some(),
+                        clip_drag_enabled: selection.is_some(),
                         grid,
                         message: "",
                         mono: false,

@@ -409,7 +409,7 @@ pub fn switch(ui: &mut Ui, region: Rect, label: &str, checked: bool, show_label:
     };
     let center = region.left_center() + vec2(if show_label { 11. } else { track.x / 2. }, 0.);
     let fill = if checked {
-        colors.accent_button
+        colors.accent_fill
     } else {
         colors.dim
     };
@@ -549,14 +549,14 @@ pub fn count_badge(p: &Painter, corner: Pos2, count: usize) {
     }
     let colors = palette(p.ctx());
     let label = count.to_string();
-    let galley = p.layout_no_wrap(label, FontId::proportional(11.), colors.on_accent_button);
+    let galley = p.layout_no_wrap(label, FontId::proportional(11.), colors.on_accent_fill);
     let size = vec2((galley.size().x + 8.).max(16.), 16.);
     let badge = Rect::from_center_size(corner + vec2(-2., 2.), size);
-    p.rect_filled(badge, 8., colors.accent_button);
+    p.rect_filled(badge, 8., colors.accent_fill);
     p.galley(
         badge.center() - galley.size() / 2.,
         galley,
-        colors.on_accent_button,
+        colors.on_accent_fill,
     );
 }
 
@@ -938,6 +938,7 @@ pub enum Icon {
     Right,
     Restart,
     History,
+    Info,
     Repeat,
     Volume,
     More,
@@ -1212,6 +1213,11 @@ pub fn icon_turned(p: &Painter, c: Pos2, icon: Icon, ink: Color32, filled: bool,
             p.circle_stroke(c, 5.5, line);
             poly(&[(0., -3.), (0., 0.), (2.5, 1.5)]);
         }
+        Icon::Info => {
+            p.circle_stroke(c, 6., line);
+            p.circle_filled(at(0., -2.5), 0.75, ink);
+            poly(&[(0., -0.5), (0., 3.)]);
+        }
         Icon::Volume => {
             poly(&[
                 (-6., -2.),
@@ -1365,11 +1371,11 @@ impl<'a> ChromeButton<'a> {
         let colors = palette(p.ctx());
         let fill = if self.style == ButtonStyle::Primary {
             if pressed {
-                colors.accent_button.gamma_multiply(0.87)
+                colors.primary_fill.lerp_to_gamma(Color32::BLACK, 0.13)
             } else if hovered {
-                colors.accent_button.lerp_to_gamma(colors.text, 0.1)
+                colors.primary_fill.lerp_to_gamma(colors.text, 0.06)
             } else {
-                colors.accent_button
+                colors.primary_fill
             }
         } else if self.style == ButtonStyle::Destructive {
             colors.control.lerp_to_gamma(
@@ -1408,7 +1414,14 @@ impl<'a> ChromeButton<'a> {
             8.
         };
         p.rect_filled(rect, radius, fill);
-        if self.style == ButtonStyle::Field || focused {
+        if focused && self.style == ButtonStyle::Primary {
+            p.rect_stroke(
+                rect.shrink(2.),
+                radius - 2.,
+                Stroke::new(1., colors.primary_text),
+                egui::StrokeKind::Inside,
+            );
+        } else if self.style == ButtonStyle::Field || focused {
             p.rect_stroke(
                 rect,
                 radius,
@@ -1416,7 +1429,9 @@ impl<'a> ChromeButton<'a> {
                 egui::StrokeKind::Inside,
             );
         }
-        let ink = if self.selected {
+        let ink = if self.style == ButtonStyle::Primary {
+            colors.primary_text
+        } else if self.selected {
             colors.accent
         } else {
             colors.secondary
@@ -1452,7 +1467,7 @@ impl<'a> ChromeButton<'a> {
             let label_ink = if let Some(ink) = self.label_ink {
                 ink
             } else if self.style == ButtonStyle::Primary {
-                colors.on_accent_button
+                colors.primary_text
             } else if self.style == ButtonStyle::Destructive {
                 colors.danger
             } else if hovered || pressed || self.selected && self.glyph.is_some() {
@@ -1629,7 +1644,7 @@ mod tests {
             rect
         };
         let later = button_rect("Later", colors.well);
-        let install = button_rect("Install and restart", colors.accent_button);
+        let install = button_rect("Install and restart", colors.primary_fill);
         assert_eq!(install.left() - later.right(), 8.);
     }
 
@@ -1684,7 +1699,9 @@ mod tests {
             assert!(oled.r() > 0 && oled.r() < cobalt.r());
         }
         assert_eq!(oled.accent, cobalt.accent);
-        assert_eq!(oled.accent_button, cobalt.accent_button);
+        assert_eq!(oled.accent_fill, cobalt.accent_fill);
+        assert_eq!(oled.primary_fill, cobalt.primary_fill);
+        assert_eq!(oled.primary_text, cobalt.primary_text);
         assert_eq!(oled.text, cobalt.text);
     }
 

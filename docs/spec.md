@@ -181,6 +181,7 @@ Priority: Must · Should · Open · Later
 - Must: Show a waveform for the selected sample.
 - Must: Click sets playhead and can play from that point.
 - Must: Drag a selection region; edges adjustable.
+- Must: On the first completed selection with enough room to drag from its interior, show a one-time drag tip pointing at the center of the range.
 - Must: Selection is the source for JIT clip → DAW (see §4.6).
 - Must: Snap quantization setting: None, 1/4, 1/8, 1/16. Default: 1/4. Label copy is up to design.
 - Must: When snap is not None and BPM is known, show snap markers on the waveform.
@@ -219,7 +220,8 @@ Drag origin decides the payload:
 | Inside the detail waveform selection box | JIT WAV clip of that region for the focused sample only |
 | Detail waveform outside the selection, or no selection | No file drag (scrub / edit selection only) |
 
-- Must: JIT files live in an app cache directory; path shown in settings.
+- Must: JIT files use the app cache by default. Settings → Analysis shows the current path and lets the user choose a different folder.
+- Must: On the first attempt to drag a clip while the default cache is in use, show a non-modal folder card with Choose folder… and Keep using cache. Require an explicit choice before the clip leaves Sift. Keep the decision pending across restarts. The card has no dismiss button, and the user can keep browsing, auditioning and editing the selection. A custom folder already set in Settings counts as a choice.
 - Must: Cache kept until the user clears it in settings (no auto delete on quit / age in v1).
 - Must: JIT = WAV matching source sample rate, bit depth, and channel count exactly. No quality loss.
 - Must: Do not embed extra cue/BPM/key metadata into dragged files (full path drops or JIT).

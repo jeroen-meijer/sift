@@ -130,7 +130,7 @@ impl UpdateCheck {
         };
         let label = format!("Update available ({})", release.version);
         if (ChromeButton {
-            glyph_ink: Some(chrome::palette(ui.ctx()).accent_button),
+            glyph_ink: Some(chrome::palette(ui.ctx()).accent_fill),
             ..ChromeButton::icon(&label, Icon::Download)
         })
         .show(ui, rect, "software update")

@@ -2,6 +2,7 @@
 
 mod analysis;
 mod chrome;
+mod clips;
 mod curation;
 mod detail;
 mod edits;
@@ -35,13 +36,14 @@ use eframe::egui::{self, Align2, Rect, Stroke, Ui, pos2, vec2};
 use sift_engine::browser::{
     BrowserLibrary, FolderEdit, FolderNode, HiddenFilter, LibraryPreferences, PlayerEngine,
     PreviewAudio, SampleEdit, SamplePlayType, SampleQuery, add_library_folder, library_file,
-    matching_samples, read_library, render_drag_clip, save_clip, set_library_aside,
+    matching_samples, read_library, save_clip, set_library_aside,
 };
 use sift_engine::profile_log;
 
 use analysis::{Analysis, CustomAnalysis, Maintenance};
 use chrome::PopupMotion as _;
 use chrome::{ButtonStyle, CONTROL_GAP, CONTROL_HEIGHT, ChromeButton, Icon};
+use clips::Clips;
 use detail::{Action, Detail, Snap};
 use edits::{Edit, Edits};
 use inspector::Inspector;
@@ -179,9 +181,7 @@ struct Browser {
     search_started: Instant,
     displayed_query: Option<SampleQuery>,
     export_job: Worker<ClipExport, ()>,
-    drag_job: Worker<ClipRequest, PathBuf>,
-    clip_request: Option<ClipRequest>,
-    drag_clip: Option<PathBuf>,
+    clips: Clips,
     omnibox: Omnibox,
     media: Media,
     wave: Option<Arc<Wave>>,
@@ -228,12 +228,6 @@ struct ClipExport {
     destination: PathBuf,
 }
 
-#[derive(Clone, PartialEq)]
-struct ClipRequest {
-    source: PathBuf,
-    region: (f64, f64),
-}
-
 impl Browser {
     fn new(ctx: &egui::Context, workspace: Workspace, folder: Option<PathBuf>) -> Self {
         chrome::setup(ctx);
@@ -265,12 +259,7 @@ impl Browser {
             }),
             search_started: Instant::now(),
             displayed_query: None,
-            drag_job: Worker::new(ctx, "Could not prepare the clip.", |clip: ClipRequest| {
-                render_drag_clip(&clip.source, clip.region.0, clip.region.1)
-                    .map_err(|error| error.to_string())
-            }),
-            clip_request: None,
-            drag_clip: None,
+            clips: Clips::new(ctx),
             export_job: Worker::new(ctx, "Could not save the clip.", |clip: ClipExport| {
                 save_clip(
                     &clip.source,
@@ -376,14 +365,16 @@ impl Browser {
             &mut self.player,
             &mut self.save_preferences,
             &mut self.updates,
-            (
-                self.library
+            settings::SettingsLibrary {
+                missing: self
+                    .library
                     .samples
                     .iter()
                     .filter(|sample| sample.row.missing != 0)
                     .count(),
-                self.library.samples.len(),
-            ),
+                samples: self.library.samples.len(),
+                clips: &mut self.clips,
+            },
         );
         if (self.workspace.row_density != previous_density
             || self.workspace.compact_subtitles != previous_subtitles)
@@ -401,11 +392,6 @@ impl Browser {
             && let Err(error) = self.analysis.maintain(action)
         {
             self.notice = Some(error);
-        }
-        if result.cache_changed {
-            self.drag_job.cancel();
-            self.clip_request = None;
-            self.drag_clip = None;
         }
         if result.close {
             self.settings = None;
@@ -464,7 +450,10 @@ impl Browser {
                 })
                 .map(|()| false),
             library_error::Action::StartNew => set_library_aside()
-                .map(|_| true)
+                .map(|_| {
+                    self.clips = Clips::new(ui.ctx());
+                    true
+                })
                 .map_err(|error| error.to_string()),
         };
         match reopen {
@@ -613,6 +602,7 @@ impl Browser {
         self.audio_duration = None;
         self.position = 0.;
         self.selection = None;
+        self.clips.tip = false;
         self.pending_start = None;
         self.can_resume = false;
         self.playing = false;
@@ -1031,9 +1021,14 @@ impl Browser {
             self.step_history(redo);
             return;
         }
+        let clip_choice_focused = self.clips.choice_focused(ctx);
         let (up, down, restart, toggle, esc) = ctx.input_mut(|i| {
             let modifiers = i.modifiers;
-            let (restart, toggle) = take_preview_keys(i);
+            let (restart, toggle) = if clip_choice_focused {
+                (false, false)
+            } else {
+                take_preview_keys(i)
+            };
             (
                 i.consume_key(modifiers, egui::Key::ArrowUp),
                 i.consume_key(modifiers, egui::Key::ArrowDown),
@@ -1077,6 +1072,9 @@ impl Browser {
     fn set_region(&mut self, region: Option<(f64, f64)>) {
         self.media.cancel_snap();
         self.selection = region;
+        if region.is_none() {
+            self.clips.tip = false;
+        }
         self.player.set_region(region);
     }
 
@@ -1117,30 +1115,6 @@ impl Browser {
         }) {
             Ok(()) => self.notice = Some("Saving clip…".into()),
             Err(error) => self.notice = Some(error),
-        }
-    }
-
-    fn prepare_drag_clip(&mut self, dragging: bool) {
-        if !file_drag::supported() {
-            return;
-        }
-        let next = self
-            .selection
-            .zip(self.chosen)
-            .map(|(region, index)| ClipRequest {
-                source: self.library.samples[index].path.clone(),
-                region,
-            });
-        if self.clip_request != next {
-            self.drag_job.cancel();
-            self.clip_request = None;
-            self.drag_clip = None;
-            if !dragging && let Some(request) = next {
-                match self.drag_job.send(request.clone()) {
-                    Ok(()) => self.clip_request = Some(request),
-                    Err(error) => self.notice = Some(error),
-                }
-            }
         }
     }
 
@@ -1778,11 +1752,17 @@ impl Browser {
             }
         } else if let Some((start, end)) = gesture.drag {
             self.set_region((end - start > 0.001).then_some((start, end)));
-            if gesture.released
-                && !gesture.free_time
-                && self.workspace.transport.snap == Snap::ZeroCrossing
-            {
-                self.snap_region();
+            if gesture.released {
+                if !gesture.free_time && self.workspace.transport.snap == Snap::ZeroCrossing {
+                    self.snap_region();
+                }
+                if file_drag::supported()
+                    && self.selection.is_some()
+                    && !self.workspace.clip_drag_tip_seen
+                {
+                    self.clips.tip = true;
+                    ctx.request_repaint();
+                }
             }
         }
     }
@@ -1798,11 +1778,8 @@ impl eframe::App for Browser {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.updates
             .poll(ctx, self.workspace.dismissed_update.as_ref());
-        if let Some(result) = self.drag_job.poll() {
-            match result {
-                Ok(path) => self.drag_clip = Some(path),
-                Err(error) => self.notice = Some(error),
-            }
+        if let Some(error) = self.clips.poll() {
+            self.notice = Some(error);
         }
         if let Some(Err(error)) = self.save_preferences.poll() {
             self.notice = Some(error);
@@ -2354,13 +2331,7 @@ impl eframe::App for Browser {
                 duration: self.duration(),
                 position: self.position,
                 selection: self.selection,
-                clip_ready: self.drag_clip.is_some()
-                    && self.clip_request.as_ref().is_some_and(|request| {
-                        self.selection == Some(request.region)
-                            && self.chosen.is_some_and(|index| {
-                                self.library.samples[index].path == request.source
-                            })
-                    }),
+                clip_drag_enabled: file_drag::supported() && !self.modal_open(),
                 grid,
                 message: &self.message,
                 mono: self.workspace.transport.summed_mono,
@@ -2368,9 +2339,10 @@ impl eframe::App for Browser {
                 style: self.workspace.transport.waveform_style,
             },
         };
-        let (action, gesture, resize) = detail.show(
+        let detail_rect = Rect::from_min_max(pos2(left, detail_y), pos2(right, view.bottom()));
+        let detail = detail.show(
             ui,
-            Rect::from_min_max(pos2(left, detail_y), pos2(right, view.bottom())),
+            detail_rect,
             &mut self.sample_menu,
             &mut self.workspace.round_bpm,
         );
@@ -2384,22 +2356,65 @@ impl eframe::App for Browser {
         {
             self.sample_command(ui.ctx(), index, Command::Edit(edit), false);
         }
-        if resize != 0. {
-            self.workspace.waveform_height = (self.workspace.waveform_height - resize)
+        if detail.resize != 0. {
+            self.workspace.waveform_height = (self.workspace.waveform_height - detail.resize)
                 .clamp(142., (view.height() - 235.).max(142.));
         }
-        if gesture.drag_clip
-            && let Some(path) = self.drag_clip.clone()
-        {
-            let ids = self
-                .chosen
-                .map(|index| i64::from(self.library.samples[index].row.id))
-                .into_iter()
-                .collect();
-            self.drag_files(frame, vec![path], ids);
+        let popup_open = egui::Popup::is_any_open(ui.ctx());
+        if detail.gesture.started || popup_open || self.modal_open() {
+            self.clips.tip = false;
         }
-        self.handle_preview(ui.ctx(), action, gesture);
-        self.prepare_drag_clip(ui.input(|input| input.pointer.primary_down()));
+        if detail.gesture.drag_clip
+            && !popup_open
+            && !self.modal_open()
+            && let Some((index, selection)) = self.chosen.zip(self.selection)
+        {
+            let sample = &self.library.samples[index];
+            let id = i64::from(sample.row.id);
+            match self.clips.start_drag(&sample.path, selection) {
+                Ok(Some(path)) => self.drag_files(frame, vec![path], vec![id]),
+                Ok(None) => {}
+                Err(error) => self.notice = Some(error),
+            }
+        }
+        let released = detail.gesture.released;
+        self.handle_preview(ui.ctx(), detail.action, detail.gesture);
+        if file_drag::supported() {
+            let selection = self
+                .selection
+                .filter(|_| detail.waveform.is_some() && !self.media.snap_pending());
+            let clip = self
+                .chosen
+                .zip(selection)
+                .map(|(index, selection)| (self.library.samples[index].path.as_path(), selection));
+            if let Err(error) = self
+                .clips
+                .prepare(clip, ui.input(|input| input.pointer.primary_down()))
+            {
+                self.notice = Some(error);
+            }
+            if !popup_open && !self.modal_open() {
+                if self.clips.tip
+                    && !released
+                    && let Some((waveform, selection)) = detail.waveform.zip(selection)
+                    && let Some(anchor) =
+                        waveform::clip_tip_anchor(waveform, self.duration(), selection)
+                {
+                    clips::show_drag_tip(ui, anchor, detail_rect.shrink(8.));
+                    if !self.workspace.clip_drag_tip_seen {
+                        self.workspace.clip_drag_tip_seen = true;
+                        if let Err(error) = self.workspace.save() {
+                            eprintln!("Could not save Sift's clip tip preference: {error}");
+                        }
+                    }
+                }
+                self.clips.show(
+                    ui.ctx(),
+                    detail_rect,
+                    self.selection.is_some() && detail.waveform.is_some(),
+                );
+            }
+        }
         self.fade_workspace(
             ui,
             Rect::from_min_max(pos2(view.left(), title.bottom()), view.max),

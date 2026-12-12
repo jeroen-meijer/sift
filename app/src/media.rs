@@ -270,6 +270,10 @@ impl Media {
         self.snap.poll()
     }
 
+    pub fn snap_pending(&self) -> bool {
+        self.snap.is_pending()
+    }
+
     pub fn poll_thumbnails(&mut self) {
         for (job, wave) in self.thumbnail_replies.try_iter() {
             if self.pending.get(&job.index) != Some(&job.ticket) {

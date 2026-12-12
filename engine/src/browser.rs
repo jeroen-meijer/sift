@@ -210,43 +210,103 @@ pub fn frequency_distribution(query: &SampleQuery) -> AppResult<FrequencyDistrib
     crate::samples::frequency_distribution(&mut conn, query)
 }
 
-pub fn render_drag_clip(source: &Path, start: f64, end: f64) -> AppResult<PathBuf> {
-    let paths = AppPaths::resolve()?;
-    let clips = clip_cache_directory(&paths)?;
+pub fn render_drag_clip(
+    source: &Path,
+    start: f64,
+    end: f64,
+    directory: &Path,
+) -> AppResult<PathBuf> {
     let name = source
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("clip");
-    let destination = crate::audio::jit::allocate_clip_path(&clips, name, start, end);
+    let destination = crate::audio::jit::allocate_clip_path(directory, name, start, end);
     save_clip(source, start, end, &destination)?;
     Ok(destination)
 }
 
-fn clip_cache_directory(paths: &AppPaths) -> AppResult<PathBuf> {
-    if paths.db_path.try_exists()? {
-        let mut conn = open_read_only(&paths.db_path)?;
-        let stored = crate::db::settings::get(&mut conn, "clips_dir")?;
-        if let Some(value) = stored.and_then(|value| value.as_str().map(PathBuf::from))
-            && value.is_absolute()
-        {
-            return Ok(value);
-        }
-    }
-    Ok(paths.clips_dir.clone())
+const CLIP_FOLDER_PROMPT: &str = "clip_folder_prompt";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipFolderPrompt {
+    #[default]
+    Unseen,
+    Pending,
+    Answered,
 }
 
-pub struct ClipCache {
+pub struct ClipLocation {
     pub directory: PathBuf,
-    pub bytes: u64,
+    pub prompt: ClipFolderPrompt,
 }
 
-pub fn clip_cache() -> AppResult<ClipCache> {
-    let directory = clip_cache_directory(&AppPaths::locate()?)?;
-    let bytes = crate::audio::jit::cache_size(&directory);
-    Ok(ClipCache { directory, bytes })
+fn read_clip_location(conn: &mut SqliteConnection, default: &Path) -> AppResult<ClipLocation> {
+    use crate::db::settings::get;
+
+    let directory = get(conn, "clips_dir")?
+        .and_then(|value| value.as_str().map(PathBuf::from))
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| default.to_owned());
+    let prompt = if directory == default {
+        get(conn, CLIP_FOLDER_PROMPT)?
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default()
+    } else {
+        ClipFolderPrompt::Answered
+    };
+    Ok(ClipLocation { directory, prompt })
 }
 
-pub fn set_clip_cache(directory: &Path) -> AppResult<ClipCache> {
+pub fn clip_location() -> AppResult<ClipLocation> {
+    let paths = AppPaths::locate()?;
+    if !paths.db_path.try_exists()? {
+        return Ok(ClipLocation {
+            directory: paths.clips_dir,
+            prompt: ClipFolderPrompt::Unseen,
+        });
+    }
+    open_read_only(&paths.db_path)?.transaction(|conn| read_clip_location(conn, &paths.clips_dir))
+}
+
+pub fn clip_cache_size(directory: &Path) -> u64 {
+    crate::audio::jit::cache_size(directory)
+}
+
+pub fn mark_clip_folder_pending() -> AppResult<ClipLocation> {
+    update_clip_folder_prompt(ClipFolderPrompt::Pending)
+}
+
+pub fn keep_default_clip_cache() -> AppResult<ClipLocation> {
+    update_clip_folder_prompt(ClipFolderPrompt::Answered)
+}
+
+fn update_clip_folder_prompt(prompt: ClipFolderPrompt) -> AppResult<ClipLocation> {
+    let paths = AppPaths::resolve()?;
+    Db::open(&paths)?.with_conn(|conn| write_clip_folder_prompt(conn, &paths.clips_dir, prompt))
+}
+
+fn write_clip_folder_prompt(
+    conn: &mut SqliteConnection,
+    default: &Path,
+    prompt: ClipFolderPrompt,
+) -> AppResult<ClipLocation> {
+    conn.immediate_transaction(|conn| {
+        let mut location = read_clip_location(conn, default)?;
+        if location.prompt != ClipFolderPrompt::Answered && location.prompt != prompt {
+            crate::db::settings::set(conn, CLIP_FOLDER_PROMPT, &serde_json::json!(prompt))?;
+            location.prompt = prompt;
+        }
+        Ok(location)
+    })
+}
+
+pub fn set_clip_cache(directory: &Path) -> AppResult<ClipLocation> {
+    let paths = AppPaths::resolve()?;
+    set_clip_cache_at(&paths, directory)
+}
+
+fn set_clip_cache_at(paths: &AppPaths, directory: &Path) -> AppResult<ClipLocation> {
     if !directory.is_absolute() {
         return Err(AppError::msg("Clip cache path must be absolute"));
     }
@@ -254,15 +314,28 @@ pub fn set_clip_cache(directory: &Path) -> AppResult<ClipCache> {
         .to_str()
         .ok_or_else(|| AppError::msg("Clip cache path is not valid UTF-8"))?;
     std::fs::create_dir_all(directory)?;
-    let paths = AppPaths::resolve()?;
-    Db::open(&paths)?
-        .with_conn(|conn| crate::db::settings::set(conn, "clips_dir", &serde_json::json!(path)))?;
-    clip_cache()
+    tempfile::NamedTempFile::new_in(directory)?.close()?;
+    Db::open(paths)?.with_conn(|conn| {
+        conn.immediate_transaction(|conn| {
+            use crate::db::settings::set;
+
+            set(conn, "clips_dir", &serde_json::json!(path))?;
+            set(
+                conn,
+                CLIP_FOLDER_PROMPT,
+                &serde_json::json!(ClipFolderPrompt::Answered),
+            )?;
+            Ok(ClipLocation {
+                directory: directory.to_owned(),
+                prompt: ClipFolderPrompt::Answered,
+            })
+        })
+    })
 }
 
-pub fn clear_clip_cache() -> AppResult<ClipCache> {
+pub fn clear_clip_cache() -> AppResult<ClipLocation> {
     crate::audio::jit::clear_default_clips_cache(&AppPaths::resolve()?)?;
-    clip_cache()
+    clip_location()
 }
 
 pub enum AnalysisEvent {
@@ -744,6 +817,68 @@ impl PreviewAudio {
 mod tests {
     use super::*;
     use diesel::connection::SimpleConnection;
+
+    #[test]
+    fn clip_folder_prompt_remembers_pending_and_keep_cache_across_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_test(directory.path());
+        let read = || {
+            read_clip_location(
+                &mut open_read_only(&paths.db_path).unwrap(),
+                &paths.clips_dir,
+            )
+            .unwrap()
+            .prompt
+        };
+        let write = |prompt| {
+            Db::open(&paths)
+                .unwrap()
+                .with_conn(|conn| write_clip_folder_prompt(conn, &paths.clips_dir, prompt))
+                .unwrap()
+        };
+        drop(Db::open(&paths).unwrap());
+        assert_eq!(read(), ClipFolderPrompt::Unseen);
+        assert_eq!(write(ClipFolderPrompt::Pending).directory, paths.clips_dir);
+        assert_eq!(read(), ClipFolderPrompt::Pending);
+        assert_eq!(write(ClipFolderPrompt::Answered).directory, paths.clips_dir);
+        assert_eq!(read(), ClipFolderPrompt::Answered);
+        assert_eq!(
+            write(ClipFolderPrompt::Pending).prompt,
+            ClipFolderPrompt::Answered
+        );
+    }
+
+    #[test]
+    fn clip_folder_choice_preserves_legacy_paths_and_rejects_an_unusable_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_test(directory.path());
+        let legacy = directory.path().join("legacy clips");
+        let db = Db::open(&paths).unwrap();
+        let location = db
+            .with_conn(|conn| {
+                crate::db::settings::set(conn, "clips_dir", &serde_json::json!(&legacy))?;
+                read_clip_location(conn, &paths.clips_dir)
+            })
+            .unwrap();
+        assert_eq!(location.directory, legacy);
+        assert_eq!(location.prompt, ClipFolderPrompt::Answered);
+
+        let occupied = directory.path().join("not a folder");
+        std::fs::write(&occupied, "existing file").unwrap();
+        assert!(set_clip_cache_at(&paths, &occupied).is_err());
+        assert_eq!(
+            db.with_conn(|conn| read_clip_location(conn, &paths.clips_dir))
+                .unwrap()
+                .directory,
+            legacy
+        );
+
+        let new_folder = directory.path().join("new clips");
+        let chosen = set_clip_cache_at(&paths, &new_folder).unwrap();
+        assert_eq!(chosen.directory, new_folder);
+        assert_eq!(chosen.prompt, ClipFolderPrompt::Answered);
+        assert_eq!(std::fs::read_dir(&new_folder).unwrap().count(), 0);
+    }
 
     #[test]
     fn reading_a_library_from_an_older_version_migrates_it_first() {
