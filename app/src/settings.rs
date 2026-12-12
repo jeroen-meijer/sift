@@ -1,14 +1,12 @@
-use std::path::PathBuf;
-
 use eframe::egui::{self, RichText, Ui, pos2, vec2};
 use sift_engine::browser::{
-    APPLICATION_VERSION, CatalogStatus, ClipCache, LibraryPreferences, OutputDeviceInfo,
-    PlayerEngine, clear_clip_cache, clip_cache, read_library_preferences, refresh_catalog_status,
-    save_library_preferences, set_clip_cache,
+    APPLICATION_VERSION, CatalogStatus, LibraryPreferences, OutputDeviceInfo, PlayerEngine,
+    read_library_preferences, refresh_catalog_status, save_library_preferences,
 };
 
 use crate::analysis::Maintenance;
 use crate::chrome::{self, ButtonStyle, ChromeButton, Icon, PopupMotion as _, Theme};
+use crate::clips::Clips;
 use crate::detail::Transport;
 use crate::table::RowDensity;
 use crate::updates::UpdateCheck;
@@ -70,23 +68,21 @@ pub struct Settings {
     load: Worker<(), LibraryPreferences>,
     catalog: Option<CatalogStatus>,
     catalog_job: Worker<(), CatalogStatus>,
-    cache: Option<ClipCache>,
-    cache_job: Worker<CacheAction, ClipCache>,
+    inspected_cache: bool,
     confirm: Option<Maintenance>,
     recording_hover: bool,
 }
 
-enum CacheAction {
-    Read,
-    Change(PathBuf),
-    Clear,
+pub struct SettingsLibrary<'a> {
+    pub missing: usize,
+    pub samples: usize,
+    pub clips: &'a mut Clips,
 }
 
 pub struct SettingsResult {
     pub close: bool,
     pub device_changed: bool,
     pub maintenance: Option<Maintenance>,
-    pub cache_changed: bool,
 }
 
 impl Settings {
@@ -129,15 +125,6 @@ impl Settings {
         let mut load = Worker::new(ctx, "Could not read library preferences.", |()| {
             read_library_preferences().map_err(|error| error.to_string())
         });
-        let mut cache_job = Worker::new(ctx, "Could not access the clip cache.", |action| {
-            match action {
-                CacheAction::Read => clip_cache(),
-                CacheAction::Change(path) => set_clip_cache(&path),
-                CacheAction::Clear => clear_clip_cache(),
-            }
-            .map_err(|error| error.to_string())
-        });
-        let _ = cache_job.send(CacheAction::Read);
         let catalog_job = Worker::new(ctx, "Could not read the Splice catalog.", |()| {
             Ok(refresh_catalog_status())
         });
@@ -151,8 +138,7 @@ impl Settings {
             load,
             catalog: None,
             catalog_job,
-            cache: None,
-            cache_job,
+            inspected_cache: false,
             confirm: None,
             recording_hover: false,
         }
@@ -165,7 +151,11 @@ impl Settings {
         player: &mut PlayerEngine,
         save: &mut Worker<LibraryPreferences, ()>,
         updates: &mut UpdateCheck,
-        (missing, samples): (usize, usize),
+        SettingsLibrary {
+            missing,
+            samples,
+            clips,
+        }: SettingsLibrary<'_>,
     ) -> SettingsResult {
         if let Some(result) = self.load.poll() {
             match result {
@@ -176,16 +166,6 @@ impl Settings {
         if let Some(result) = self.catalog_job.poll() {
             match result {
                 Ok(status) => self.catalog = Some(status),
-                Err(error) => self.library_error = Some(error),
-            }
-        }
-        let mut cache_changed = false;
-        if let Some(result) = self.cache_job.poll() {
-            match result {
-                Ok(cache) => {
-                    cache_changed = self.cache.is_some();
-                    self.cache = Some(cache);
-                }
                 Err(error) => self.library_error = Some(error),
             }
         }
@@ -338,7 +318,7 @@ impl Settings {
                             }
                             if self.category == Category::Analysis {
                                 self.catalog_status(ui);
-                                self.cache_settings(ui);
+                                self.cache_settings(ui, clips);
                             }
                         }
                         Category::Shortcuts => {
@@ -370,54 +350,50 @@ impl Settings {
             }
         }
         SettingsResult {
-            close: self.confirm.is_none()
-                && !(self.cache.is_some() && self.cache_job.is_pending())
-                && (dialog.inner.0 || dialog.should_close()),
+            close: self.confirm.is_none() && (dialog.inner.0 || dialog.should_close()),
             device_changed: dialog.inner.1,
             maintenance,
-            cache_changed,
         }
     }
 
-    fn cache_settings(&mut self, ui: &mut Ui) {
-        let Some(cache) = &self.cache else {
-            return;
-        };
-        let directory = &cache.directory;
-        #[cfg(feature = "screenshot")]
-        let directory = if crate::screenshot::is(ui.ctx(), "settings-analysis") {
-            std::path::Path::new("~/Library/Caches/dev.jfk.Sift/clips")
-        } else {
-            directory.as_path()
-        };
-        let detail = format!(
-            "{} ({})",
-            directory.display(),
-            chrome::byte_size(cache.bytes)
+    fn cache_settings(&mut self, ui: &mut Ui, clips: &mut Clips) {
+        if !self.inspected_cache {
+            self.inspected_cache = clips.inspect();
+        }
+        let detail = clips.error().map_or_else(
+            || {
+                let Some(directory) = clips.directory() else {
+                    return "Reading clip folder…".to_owned();
+                };
+                #[cfg(feature = "screenshot")]
+                let directory = if crate::screenshot::is(ui.ctx(), "settings-analysis") {
+                    std::path::Path::new("~/Library/Caches/dev.jfk.Sift/clips")
+                } else {
+                    directory
+                };
+                clips.cache_bytes().map_or_else(
+                    || directory.display().to_string(),
+                    |bytes| format!("{} ({})", directory.display(), chrome::byte_size(bytes)),
+                )
+            },
+            str::to_owned,
         );
-        let mut requested = None;
         setting(ui, "Clip cache", &detail, |ui| {
-            ui.add_enabled_ui(!self.cache_job.is_pending(), |ui| {
+            ui.add_enabled_ui(!clips.is_busy(), |ui| {
                 if ChromeButton::action("Change folder…", ButtonStyle::Secondary)
                     .add(ui)
                     .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_directory(&cache.directory)
-                        .pick_folder()
                 {
-                    requested = Some(CacheAction::Change(path));
+                    clips.choose_folder();
                 }
                 if ChromeButton::action("Clear default cache", ButtonStyle::Secondary)
-                    .add(ui)
+                    .add_enabled(ui, clips.can_clear_cache())
                     .clicked()
                 {
-                    requested = Some(CacheAction::Clear);
+                    clips.clear_cache();
                 }
             });
         });
-        if let Some(action) = requested {
-            self.library_error = self.cache_job.send(action).err();
-        }
     }
 
     fn catalog_status(&self, ui: &mut Ui) {

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sift · Waveform clip review</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #eeeff1; background: #101115; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width: 1330px; margin: auto; padding: 18px 24px 24px; }
+    header { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; justify-content: space-between; }
+    h1 { margin: 0; font-size: 19px; font-weight: 650; }
+    a { color: #99c5ff; }
+    .controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+    label { display: grid; gap: 2px; font-size: 12px; color: #b8bbc4; }
+    select, button { height: 32px; border: 1px solid #2e3037; color: #eeeff1; background: #202227; border-radius: 6px; padding: 0 8px; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button:hover, select:hover { background: #25272e; }
+    :focus-visible { outline: 2px solid #99c5ff; outline-offset: 2px; }
+    p { margin: 8px 0 12px; color: #b8bbc4; }
+    .canvas { overflow: auto; }
+    iframe { display: block; margin: auto; border: none; border-radius: 11px; width: min(1280px, 100%); min-width: 440px; height: clamp(540px, 72vw, 800px); background: #111215; }
+    iframe[data-size="compact"] { width: 480px; height: 680px; max-width: 100%; }
+    iframe[data-size="minimum"] { width: 440px; height: 420px; }
+    @media (max-width: 840px) { iframe { width: 480px; height: 680px; max-width: 100%; } }
+    @media (max-width: 520px) { main { padding-inline: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Waveform clips · Sift prototype</h1>
+        <a href="../design.md">Design notes</a>
+      </div>
+      <div class="controls">
+        <label>Scenario
+          <select id="scenario">
+            <option value="ready" selected>Draw your first selection</option>
+            <option value="tip">First selection tip</option>
+            <option value="edge">Selection near the edge</option>
+            <option value="later">Later selection</option>
+            <option value="prompt">First clip drag</option>
+            <option value="picker">Choose folder</option>
+            <option value="error">Folder unavailable</option>
+            <option value="checking">Checking folder</option>
+            <option value="saved">Folder set</option>
+            <option value="cache">Cache kept</option>
+            <option value="custom">Custom folder already set</option>
+            <option value="empty">First launch</option>
+            <option value="settings">Current settings</option>
+          </select>
+        </label>
+        <label>Window
+          <select id="size">
+            <option value="full">Full</option>
+            <option value="compact">Compact · 480 × 680</option>
+            <option value="minimum">Compact · 440 × 420</option>
+          </select>
+        </label>
+        <button id="restart" type="button">Reset scenario</button>
+      </div>
+    </header>
+    <p id="instructions">Draw a range in the lower waveform, then drag from inside it. The folder picker and file drag are simulated.</p>
+    <div class="canvas">
+      <iframe id="preview" title="Sift prototype window" src="app.html?state=ready"></iframe>
+    </div>
+  </main>
+  <script>
+    const scenario = document.querySelector("#scenario");
+    const size = document.querySelector("#size");
+    const preview = document.querySelector("#preview");
+    const instructions = document.querySelector("#instructions");
+    const initialInstructions = instructions.textContent;
+    function loadScenario() {
+      preview.src = "app.html?state=" + scenario.value;
+      instructions.textContent = initialInstructions;
+    }
+    scenario.addEventListener("change", loadScenario);
+    size.addEventListener("change", () => { preview.dataset.size = size.value; });
+    document.querySelector("#restart").addEventListener("click", loadScenario);
+    window.addEventListener("message", event => {
+      if (event.source === preview.contentWindow && event.data === "sift-preview-clip-drag") {
+        instructions.textContent = "File drag simulated. In Sift, continue dragging into your DAW or a folder.";
+      }
+    });
+  </script>
+</body>
+</html>

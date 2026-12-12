@@ -1,5 +1,9 @@
 # Sift design
 
+## Dragging waveform clips
+
+The one-time gesture tip and folder choice for waveform clips. Start with the [prototype](rendered-clips/prototype/index.html) or the [design notes](rendered-clips/design.md).
+
 ## Library curation (hide, delete, use count, shuffle)
 
 Design for hiding samples, deleting files to the Trash, a drag-out use count and a shuffle button. Start with [design.md](library-curation/design.md). The clickable prototype is [library-curation/prototype/index.html](library-curation/prototype/index.html). Research and brief are next to it. Screenshots of every state are in [library-curation/screenshots/](library-curation/screenshots/).
