@@ -1,5 +1,7 @@
 ## Upcoming
 
+## 1.3.0
+
 - style(ui): use light text on a dark tint for primary buttons in dark themes
 - feat(clip): show how to drag a waveform selection and ask where to save clips before the first drag out
 

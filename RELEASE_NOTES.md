@@ -1,5 +1,18 @@
 # Sift release notes
 
+## 1.3.0
+
+Sift now shows how to drag a waveform selection into your DAW or a folder and lets you choose where the resulting WAVs are saved.
+
+## Features
+
+- Draw a range in the waveform. The first time, Sift shows where to grab it. Drag from inside the highlighted range to export just that part.
+- On your first clip drag, choose a folder or keep using Sift's cache. Projects that link to cached clips can lose that audio if the cache is cleared. Change the folder later in Settings → Analysis.
+
+## Changes
+
+- Primary buttons in dark themes use lighter text on a darker background.
+
 ## 1.2.0
 
 You can now hide samples from your results, move unwanted files to the Trash, and sort by how often you’ve used a sample. Use the dice button to shuffle your results when you want to hear something different.
