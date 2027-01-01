@@ -63,6 +63,9 @@ jobs:
         with:
           tool: just,nextest
       - run: just check-rust
+      - name: Compile the macOS icon
+        if: runner.os == 'macOS'
+        run: just render-app-icon
 
   docs:
     name: Docs and release tools

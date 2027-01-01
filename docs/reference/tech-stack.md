@@ -21,4 +21,4 @@ The app and engine share the workspace version in [Cargo.toml](../../Cargo.toml)
 
 Sift 1.0.1 was the one-time upgrade from 0.5.x. Its release includes `latest.json` and packages signed with the original updater key. From 1.0.2 onward, releases use the native updater. Anyone still on 0.5.x can download and run the current installer.
 
-Bundled icons are in [assets/brand/](../../assets/brand/README.md). macOS uses the icon catalog and ICNS. Windows embeds the ICO in the application and installer.
+Building a Mac app bundle requires Xcode 26 or newer to compile the [app icon](../../assets/brand/README.md). The Command Line Tools alone suffice for `just run`.
