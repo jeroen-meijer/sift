@@ -484,9 +484,9 @@ impl AnalysisObserver {
         let db = Arc::new(Db::open(&paths)?);
         let files = files.iter().map(PathBuf::from).collect::<Vec<_>>();
         let indexed = crate::indexer::index_paths(&db, &files)?;
-        if indexed > 0 {
+        if !indexed.is_empty() {
             self.changed("watch", true, &[]);
-            analyze::enqueue_unanalyzed(self.clone(), db, paths.peaks_dir);
+            analyze::enqueue_ids(self.clone(), db, paths.peaks_dir, indexed);
         }
         Ok(())
     }

@@ -99,7 +99,7 @@ pub fn is_audio_file(path: &Path) -> bool {
         .is_some_and(|e| AUDIO_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-fn build_ignore_set(conn: &mut SqliteConnection) -> AppResult<GlobSet> {
+pub fn build_ignore_set(conn: &mut SqliteConnection) -> AppResult<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     let list = settings::get(conn, "ignore_list")?
         .and_then(|v| v.as_array().cloned())
@@ -165,14 +165,10 @@ fn file_record_from_meta(path: &Path, meta: &fs::Metadata) -> FileRecord {
     }
 }
 
-/// Match missing sample rows under `root_id` to walk records (`incoming`) or
-/// to unique present DB rows by inode. Returns paths from `incoming` that were
-/// merged (caller should skip inserting those).
-fn reconcile_inode_moves(
+fn missing_by_inode(
     conn: &mut SqliteConnection,
     root_id: i64,
-    incoming: &[FileRecord],
-) -> AppResult<std::collections::HashSet<String>> {
+) -> AppResult<HashMap<i64, Vec<i32>>> {
     let root_id_i32 = id_from_i64(root_id)?;
     let missing: Vec<(i32, Option<i64>)> = samples_dsl::samples
         .filter(samples_dsl::root_id.eq(root_id_i32))
@@ -188,15 +184,22 @@ fn reconcile_inode_moves(
         }
     }
 
-    let mut merged_paths = std::collections::HashSet::new();
+    Ok(missing_by_inode)
+}
 
+fn match_incoming_moves(
+    conn: &mut SqliteConnection,
+    missing_by_inode: &HashMap<i64, Vec<i32>>,
+    incoming: &[FileRecord],
+) -> AppResult<std::collections::HashSet<String>> {
+    let mut merged_paths = std::collections::HashSet::new();
     let mut incoming_by_inode: HashMap<i64, Vec<&FileRecord>> = HashMap::new();
     for rec in incoming {
         if let Some(ino) = rec.inode {
             incoming_by_inode.entry(ino).or_default().push(rec);
         }
     }
-    for (ino, miss_ids) in &missing_by_inode {
+    for (ino, miss_ids) in missing_by_inode {
         if miss_ids.len() != 1 {
             continue;
         }
@@ -215,7 +218,20 @@ fn reconcile_inode_moves(
         apply_inode_merge(conn, old_id, rec, None)?;
         merged_paths.insert(rec.path.clone());
     }
+    Ok(merged_paths)
+}
 
+fn reconcile_inode_moves(
+    conn: &mut SqliteConnection,
+    root_id: i64,
+    incoming: &[FileRecord],
+) -> AppResult<std::collections::HashSet<String>> {
+    let root_id_i32 = id_from_i64(root_id)?;
+    let missing_by_inode = missing_by_inode(conn, root_id)?;
+    let mut merged_paths = match_incoming_moves(conn, &missing_by_inode, incoming)?;
+    if missing_by_inode.is_empty() {
+        return Ok(merged_paths);
+    }
     let present: Vec<PresentByInode> = samples_dsl::samples
         .filter(samples_dsl::root_id.eq(root_id_i32))
         .filter(samples_dsl::missing.eq(0))
@@ -477,9 +493,8 @@ fn write_file_record(
     }
 }
 
-/// Index one or more absolute file paths that already live under a known root.
-/// Collects file records outside the DB lock, then writes in a short transaction.
-pub fn index_paths(db: &Db, paths: &[PathBuf]) -> AppResult<u64> {
+/// Returns only the sample IDs added or changed by this batch.
+pub fn index_paths(db: &Db, paths: &[PathBuf]) -> AppResult<Vec<i64>> {
     let (ignore, roots) =
         db.with_conn(|conn| Ok((build_ignore_set(conn)?, list_root_paths(conn)?)))?;
 
@@ -504,29 +519,31 @@ pub fn index_paths(db: &Db, paths: &[PathBuf]) -> AppResult<u64> {
             .push(file_record_from_meta(path, &meta));
     }
 
-    let mut indexed = 0u64;
+    let mut indexed = Vec::new();
     for (root_id, records) in by_root {
         let merged = db.with_conn(|conn| {
-            conn.transaction(|conn| reconcile_inode_moves(conn, root_id, &records))
+            conn.transaction(|conn| {
+                let missing = missing_by_inode(conn, root_id)?;
+                match_incoming_moves(conn, &missing, &records)
+            })
         })?;
-        let remaining: Vec<_> = records
-            .into_iter()
-            .filter(|r| !merged.contains(&r.path))
-            .collect();
-        indexed = indexed.saturating_add(u64::try_from(merged.len()).unwrap_or(0));
-        for chunk in remaining.chunks(INDEX_BATCH) {
-            let written = db.with_conn(|conn| {
+        for chunk in records.chunks(INDEX_BATCH) {
+            db.with_conn(|conn| {
                 conn.transaction(|conn| {
-                    let mut n = 0u64;
+                    let mut changed = Vec::new();
                     for rec in chunk {
-                        if write_file_record(conn, root_id, rec)? {
-                            n = n.saturating_add(1);
+                        if merged.contains(&rec.path) || write_file_record(conn, root_id, rec)? {
+                            changed.push(&rec.path);
                         }
                     }
-                    Ok(n)
+                    let ids = samples_dsl::samples
+                        .filter(samples_dsl::path.eq_any(changed))
+                        .select(samples_dsl::id)
+                        .load::<i32>(conn)?;
+                    indexed.extend(ids.into_iter().map(id_to_i64));
+                    Ok(())
                 })
             })?;
-            indexed = indexed.saturating_add(written);
         }
     }
     Ok(indexed)
