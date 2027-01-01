@@ -10,6 +10,11 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  cache-hit:
+    description: Whether the dependencies matched the exact cache key.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
 runs:
   using: composite
   steps:
@@ -32,10 +37,10 @@ runs:
         targets: ${{ inputs.targets }}
 
     - name: Rust cache
+      id: cache
       uses: swatinem/rust-cache@v2
       with:
         workspaces: .
         # Share keys between jobs that build the same profile and target.
         shared-key: sift-${{ inputs.cache-key }}
-        cache-workspace-crates: true
-        cache-all-crates: true
+        save-if: ${{ github.ref == 'refs/heads/main' }}

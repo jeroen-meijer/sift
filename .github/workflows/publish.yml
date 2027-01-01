@@ -152,6 +152,10 @@ jobs:
     name: Test release on Ubuntu
     needs: verify-release
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
         with:
