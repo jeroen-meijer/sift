@@ -1,7 +1,9 @@
 ## Upcoming
 
+- fix(library): Sift now picks up sample packs moved into a watched folder, even if you rename them right away
 - fix(macos): the Dock could keep showing Sift's old, lighter icon after an update
 - ci(macos): compile the app icon from its source for every Mac build and check it in CI
+- ci: reuse Rust dependencies from main across pull requests and refresh the caches twice a week
 
 ## 1.3.0
 

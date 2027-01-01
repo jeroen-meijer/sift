@@ -1,7 +1,7 @@
 //! Recursive filesystem watch per library root (notify + debouncer).
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeSet, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -86,175 +86,131 @@ fn handle_events(
     shared: &WatchShared,
     events: &[notify_debouncer_full::DebouncedEvent],
 ) -> AppResult<()> {
-    let mut created: Vec<PathBuf> = Vec::new();
-    let mut removed: Vec<PathBuf> = Vec::new();
-    let mut modified: Vec<PathBuf> = Vec::new();
-    let mut renames: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let mut dir_created: Vec<PathBuf> = Vec::new();
-    let mut dir_removed: Vec<PathBuf> = Vec::new();
-    let mut dir_renames: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut files = BTreeSet::new();
+    let mut folders = BTreeSet::new();
+    let mut removed = BTreeSet::new();
     let mut structural = false;
-    let mut changed_ids: Vec<i64> = Vec::new();
-    let mut became_local: Vec<i64> = Vec::new();
 
-    for ev in events {
-        match ev.kind {
-            EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
-                for p in &ev.paths {
-                    if p.is_dir() {
-                        dir_created.push(p.clone());
-                    } else if p.is_file() && is_audio_file(p) {
-                        created.push(p.clone());
-                    }
-                }
-            }
-            EventKind::Remove(_) => {
-                for p in &ev.paths {
-                    if is_audio_file(p) || looks_like_audio_path(p) {
-                        removed.push(p.clone());
-                    } else if looks_like_directory_path(p) {
-                        dir_removed.push(p.clone());
-                    }
-                }
-            }
+    for event in events {
+        match event.kind {
             EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => {
-                if let [from, to, ..] = ev.paths.as_slice() {
-                    if looks_like_audio_path(from) || looks_like_audio_path(to) {
-                        renames.push((from.clone(), to.clone()));
-                    } else if looks_like_directory_path(from)
-                        || to.is_dir()
-                        || looks_like_directory_path(to)
-                    {
-                        dir_renames.push((from.clone(), to.clone()));
+                let [from, to] = event.paths.as_slice() else {
+                    continue;
+                };
+                if to.is_dir() {
+                    if indexer::apply_directory_path_change(&shared.db, from, Some(to))? {
+                        structural = true;
+                    } else {
+                        folders.insert(to.clone());
+                    }
+                } else if is_audio_file(to) && to.is_file() {
+                    if shared.db.with_conn(|conn| {
+                        samples::update_path(conn, &from.to_string_lossy(), &to.to_string_lossy())
+                    })? {
+                        structural = true;
+                    } else {
+                        files.insert(to.clone());
+                    }
+                } else {
+                    removed.insert(from.clone());
+                }
+            }
+            // macOS reports a move across the watch boundary without a direction.
+            EventKind::Create(_)
+            | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)) => {
+                for path in &event.paths {
+                    if path.is_dir() {
+                        folders.insert(path.clone());
+                    } else if path.is_file() && is_audio_file(path) {
+                        files.insert(path.clone());
+                    } else if !path.exists() {
+                        removed.insert(path.clone());
                     }
                 }
             }
-            EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
-                for p in &ev.paths {
-                    if looks_like_audio_path(p) {
-                        removed.push(p.clone());
-                    } else if looks_like_directory_path(p) {
-                        dir_removed.push(p.clone());
-                    }
-                }
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+                removed.extend(event.paths.iter().cloned());
             }
             EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_) | ModifyKind::Any) => {
-                for p in &ev.paths {
-                    if p.is_file() && is_audio_file(p) {
-                        modified.push(p.clone());
-                    }
-                }
+                files.extend(
+                    event
+                        .paths
+                        .iter()
+                        .filter(|p| is_audio_file(p) && p.is_file())
+                        .cloned(),
+                );
             }
             _ => {}
         }
     }
 
-    // Dedupe
-    created.sort();
-    created.dedup();
-    removed.sort();
-    removed.dedup();
-    modified.sort();
-    modified.dedup();
-    dir_created.sort();
-    dir_created.dedup();
-    dir_removed.sort();
-    dir_removed.dedup();
-
-    for (from, to) in &dir_renames {
-        if indexer::apply_directory_path_change(&shared.db, from, Some(to))? {
-            structural = true;
-            dir_created.retain(|p| p != to);
-            dir_removed.retain(|p| p != from);
+    for path in removed {
+        if path.exists() {
+            continue;
+        }
+        if is_audio_file(&path) {
+            structural |= shared
+                .db
+                .with_conn(|conn| samples::mark_missing(conn, &path.to_string_lossy()))?;
+        } else if path.extension().is_none() {
+            structural |= indexer::apply_directory_path_change(&shared.db, &path, None)?;
         }
     }
 
-    for dir in &dir_removed {
-        if indexer::apply_directory_path_change(&shared.db, dir, None)? {
-            structural = true;
-        }
-    }
-
-    for dir in &dir_created {
-        if dir.is_dir()
-            && let Some(root_id) = indexer::root_id_for_path(&shared.db, dir)?
+    let mut scanned = BTreeSet::new();
+    for folder in folders {
+        let Some(parent) = folder.parent() else {
+            continue;
+        };
+        // A notification about the watched root itself must not rescan the library.
+        if parent.ancestors().any(|p| scanned.contains(p))
+            || indexer::root_id_for_path(&shared.db, parent)?.is_none()
+            || folder.is_symlink()
         {
-            let _ = indexer::index_tree(&shared.db, root_id, Some(dir), |_| {});
-            structural = true;
+            continue;
         }
-    }
-
-    for (from, to) in &renames {
-        let from_s = from.to_string_lossy().to_string();
-        let to_s = to.to_string_lossy().to_string();
-        let updated = shared
-            .db
-            .with_conn(|conn| samples::update_path(conn, &from_s, &to_s))?;
-        if updated {
-            structural = true;
-            // Drop create/remove for these paths if present
-            created.retain(|p| p != to);
-            removed.retain(|p| p != from);
-        } else if to.is_file() && is_audio_file(to) {
-            created.push(to.clone());
-            removed.push(from.clone());
-        }
-    }
-
-    for path in &removed {
-        let path_s = path.to_string_lossy().to_string();
-        if shared
-            .db
-            .with_conn(|conn| samples::mark_missing(conn, &path_s))?
+        for entry in walkdir::WalkDir::new(&folder)
+            .into_iter()
+            .filter_map(Result::ok)
         {
-            structural = true;
-        }
-    }
-
-    for path in &modified {
-        let path_s = path.to_string_lossy().to_string();
-        if let Some(refresh) = samples::refresh_technical(&shared.db, &path_s)? {
-            if refresh.changed {
-                changed_ids.push(refresh.sample_id);
-            }
-            if refresh.became_local {
-                became_local.push(refresh.sample_id);
-            } else if refresh.content_changed {
-                // Stale waveform and technical fields: drop the peakfile so
-                // the analyze queue rebuilds it (and the status bar shows it).
-                let _ = std::fs::remove_file(
-                    shared
-                        .peaks_dir
-                        .join(format!("{}.peaks", refresh.sample_id)),
-                );
-                became_local.push(refresh.sample_id);
+            if entry.file_type().is_file() && is_audio_file(entry.path()) {
+                files.insert(entry.into_path());
             }
         }
-        // Don't also treat as create
-        created.retain(|p| p != path);
+        scanned.insert(folder);
     }
 
-    let new_files: Vec<PathBuf> = {
+    let mut changed_ids = Vec::new();
+    let mut became_local = Vec::new();
+    let mut new_files = Vec::new();
+    for path in files {
+        let Some(refresh) = samples::refresh_technical(&shared.db, &path.to_string_lossy())? else {
+            new_files.push(path);
+            continue;
+        };
+        if refresh.changed {
+            changed_ids.push(refresh.sample_id);
+        }
+        if refresh.content_changed && !refresh.became_local {
+            let _ = std::fs::remove_file(
+                shared
+                    .peaks_dir
+                    .join(format!("{}.peaks", refresh.sample_id)),
+            );
+        }
+        if refresh.became_local || refresh.content_changed {
+            became_local.push(refresh.sample_id);
+        }
+    }
+
+    if !new_files.is_empty() {
+        let ignore = shared.db.with_conn(indexer::build_ignore_set)?;
         let skip = shared
             .skip_paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        created
-            .into_iter()
-            .filter(|p| {
-                let s = p.to_string_lossy().to_string();
-                !skip.contains(&s)
-            })
-            .filter(|p| {
-                shared
-                    .db
-                    .with_conn(|conn| samples::get_sample_by_path(conn, &p.to_string_lossy()))
-                    .ok()
-                    .flatten()
-                    .is_none()
-            })
-            .collect()
-    };
+        new_files.retain(|p| !ignore.is_match(p) && !skip.contains(p.to_string_lossy().as_ref()));
+    }
 
     if !became_local.is_empty() {
         became_local.sort_unstable();
@@ -288,13 +244,14 @@ fn handle_events(
             let total = u64::try_from(new_files.len()).unwrap_or(u64::MAX);
             crate::analyze::work::start(app, total);
             let indexed = indexer::index_paths(&shared.db, &new_files)?;
-            crate::analyze::work::finish(app, indexed);
-            if indexed > 0 {
+            crate::analyze::work::finish(app, u64::try_from(indexed.len()).unwrap_or(u64::MAX));
+            if !indexed.is_empty() {
                 structural = true;
-                crate::analyze::enqueue_unanalyzed(
+                crate::analyze::enqueue_ids(
                     app.clone(),
                     shared.db.clone(),
                     shared.peaks_dir.clone(),
+                    indexed,
                 );
                 let notify = shared
                     .db
@@ -319,19 +276,6 @@ fn handle_events(
         app.changed("watch", structural, &changed_ids);
     }
     Ok(())
-}
-
-fn looks_like_audio_path(path: &Path) -> bool {
-    is_audio_file(path)
-}
-
-/// True for a directory that still exists, or a gone path with no file extension
-/// (remove / rename-from events). Sidecars and audio keep their extensions.
-fn looks_like_directory_path(path: &Path) -> bool {
-    if path.exists() {
-        return path.is_dir();
-    }
-    path.extension().is_none()
 }
 
 /// Restart watches for all current roots. Replaces any previous guard.
@@ -367,4 +311,187 @@ pub fn restart(
         reg_start.elapsed(),
         &format!("roots={n_roots}"),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::browser::{AnalysisEvent, AnalysisObserver};
+    use crate::db::schema::samples::dsl;
+    use crate::paths::AppPaths;
+    use diesel::prelude::*;
+    use notify::Event;
+    use notify::event::MetadataKind;
+    use notify_debouncer_full::DebouncedEvent;
+    use std::fs;
+    use std::path::Path;
+    use std::sync::mpsc;
+
+    fn event(kind: EventKind, paths: &[&Path]) -> DebouncedEvent {
+        let mut event = Event::new(kind);
+        event.paths.extend(paths.iter().map(|p| p.to_path_buf()));
+        DebouncedEvent::new(event, Instant::now())
+    }
+
+    fn library(root: &Path) -> WatchShared {
+        fs::create_dir(root).unwrap();
+        let paths = AppPaths::for_test(root.parent().unwrap());
+        let db = Db::open(&paths).unwrap();
+        db.with_conn(|conn| crate::library::add_root(conn, root.to_str().unwrap()))
+            .unwrap();
+        WatchShared::new(Arc::new(db), paths.peaks_dir)
+    }
+
+    fn rows(shared: &WatchShared) -> Vec<(i32, String)> {
+        shared
+            .db
+            .with_conn(|conn| {
+                Ok(dsl::samples
+                    .select((dsl::id, dsl::path))
+                    .order(dsl::path)
+                    .load(conn)?)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn moved_pack_and_file_metadata_events_index_each_sample_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("samples");
+        let shared = library(&root);
+        let pack = root.join("pack");
+        fs::create_dir_all(pack.join("loops")).unwrap();
+        let kick = pack.join("kick.wav");
+        let bass = pack.join("loops/bass.wav");
+        fs::write(&kick, b"RIFF").unwrap();
+        fs::write(&bass, b"RIFF").unwrap();
+        fs::write(pack.join("notes.txt"), b"notes").unwrap();
+        fs::write(root.join("unrelated.wav"), b"RIFF").unwrap();
+        shared
+            .db
+            .with_conn(|conn| settings::set(conn, "notify_auto_index", &serde_json::json!(true)))
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let app = AnalysisObserver::new(move |e| {
+            let _ = tx.send(e);
+        });
+        let events = [
+            event(
+                EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+                &[&root],
+            ),
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                &[&root],
+            ),
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                &[&pack],
+            ),
+            event(
+                EventKind::Create(notify::event::CreateKind::Folder),
+                &[&pack.join("loops")],
+            ),
+            event(
+                EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+                &[&kick],
+            ),
+        ];
+        handle_events(&app, &shared, &events).unwrap();
+        let indexed = rows(&shared);
+        assert_eq!(
+            indexed
+                .iter()
+                .map(|(_, path)| Path::new(path))
+                .collect::<Vec<_>>(),
+            [kick, bass]
+        );
+        assert!(
+            rx.try_iter()
+                .any(|e| matches!(e, AnalysisEvent::IndexedFiles(2)))
+        );
+        handle_events(&app, &shared, &events).unwrap();
+        assert_eq!(rows(&shared), indexed);
+        assert!(!rx.try_iter().any(|e| matches!(
+            e,
+            AnalysisEvent::IndexedFiles(_) | AnalysisEvent::Started(_)
+        )));
+    }
+
+    #[test]
+    fn renaming_an_unindexed_pack_respects_ask_skip_and_ignore_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("samples");
+        let shared = library(&root);
+        shared
+            .db
+            .with_conn(|conn| settings::set(conn, "new_file_mode", &serde_json::json!("ask")))
+            .unwrap();
+        let pack = root.join("renamed");
+        fs::create_dir_all(pack.join("Bounces")).unwrap();
+        let new = pack.join("new.wav");
+        let skipped = pack.join("skip.wav");
+        fs::write(&new, b"RIFF").unwrap();
+        fs::write(&skipped, b"RIFF").unwrap();
+        fs::write(pack.join("Bounces/ignored.wav"), b"RIFF").unwrap();
+        shared
+            .skip_paths
+            .lock()
+            .unwrap()
+            .insert(skipped.to_string_lossy().into_owned());
+        let (tx, rx) = mpsc::channel();
+        let app = AnalysisObserver::new(move |e| {
+            let _ = tx.send(e);
+        });
+        let events = [event(
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+            &[&root.join("original"), &pack],
+        )];
+        handle_events(&app, &shared, &events).unwrap();
+        let AnalysisEvent::NewFiles(paths) = rx.try_recv().unwrap() else {
+            panic!("expected confirmation")
+        };
+        assert_eq!(paths, [new.to_string_lossy()]);
+        assert_eq!(rows(&shared).len(), 0);
+    }
+
+    #[test]
+    fn known_folder_rename_keeps_ids_without_walking_the_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("samples");
+        let shared = library(&root);
+        let from = root.join("original");
+        let to = root.join("renamed");
+        fs::create_dir(&from).unwrap();
+        let kick = from.join("kick.wav");
+        fs::write(&kick, b"RIFF").unwrap();
+        indexer::index_paths(&shared.db, &[kick]).unwrap();
+        let id = rows(&shared).first().unwrap().0;
+        fs::rename(&from, &to).unwrap();
+        fs::write(to.join("unrelated.wav"), b"RIFF").unwrap();
+        let events = [event(
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+            &[&from, &to],
+        )];
+        handle_events(&AnalysisObserver::new(|_| {}), &shared, &events).unwrap();
+        assert_eq!(
+            rows(&shared),
+            [(id, to.join("kick.wav").to_string_lossy().into_owned())]
+        );
+    }
+
+    #[test]
+    fn metadata_alone_can_discover_a_new_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("samples");
+        let shared = library(&root);
+        let path = root.join("new.wav");
+        fs::write(&path, b"RIFF").unwrap();
+        let events = [event(
+            EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+            &[&path],
+        )];
+        handle_events(&AnalysisObserver::new(|_| {}), &shared, &events).unwrap();
+        assert_eq!(rows(&shared).len(), 1);
+    }
 }

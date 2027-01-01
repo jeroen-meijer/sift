@@ -755,19 +755,6 @@ pub fn get_sample(conn: &mut SqliteConnection, id: i64) -> AppResult<Option<Samp
     Ok(sample)
 }
 
-pub fn get_sample_by_path(conn: &mut SqliteConnection, path: &str) -> AppResult<Option<SampleDto>> {
-    let row: Option<Sample> = samples_dsl::samples
-        .filter(samples_dsl::path.eq(path))
-        .select(Sample::as_select())
-        .first(conn)
-        .optional()?;
-    let mut sample = row.map(sample_to_dto);
-    if let Some(ref mut s) = sample {
-        load_tags_for(conn, std::slice::from_mut(s))?;
-    }
-    Ok(sample)
-}
-
 pub fn mark_missing(conn: &mut SqliteConnection, path: &str) -> AppResult<bool> {
     let now = utc_now();
     let n = diesel::update(
