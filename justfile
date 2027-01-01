@@ -17,10 +17,26 @@ run:
 screenshot output="assets/screenshot.png":
     bash tool/screenshot.sh "$1"
 
-# Render icon.icns and macos-1024.png from the compiled macOS icon catalog.
+# Compile the macOS catalog, fallback icon and icon metadata.
 [macos]
-render-app-icon:
-    bash tool/render-app-icon.sh
+[positional-arguments]
+render-app-icon target="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="${1:-$(rustc -vV | sed -n 's/^host: //p')}"
+    deployment=$(rustc --target "$target" --print deployment-target)
+    output="target/$target/app-icon"
+    mkdir -p "$output"
+    rm -f "$output"/{Assets.car,AppIcon.icns,Info.plist}
+    xcrun actool assets/brand/AppIcon.icon --app-icon AppIcon \
+      --platform macosx --target-device mac --minimum-deployment-target "${deployment#*=}" \
+      --standalone-icon-behavior all --output-format human-readable-text --warnings --notices \
+      --compile "$output" --output-partial-info-plist "$output/Info.plist"
+    test -s "$output/Assets.car"
+    test -s "$output/AppIcon.icns"
+    for key in CFBundleIconName CFBundleIconFile; do
+      plutil -extract "$key" raw "$output/Info.plist" | grep -Eq '^AppIcon(\.icns)?$'
+    done
 
 # Capture one view or popup on macOS, for example `just screenshot-scene columns`.
 [macos]
@@ -91,12 +107,16 @@ build-macos target="":
       *) echo "Unsupported macOS target: $target" >&2; exit 1 ;;
     esac
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+    just render-app-icon "$target"
     cargo build --locked --release --target "$target" -p sift
     output="target/$target/release"
     app="$output/Sift.app"
+    # macOS caches icons by bundle modification time, which ditto preserves.
+    rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     install -m 755 "$output/sift" "$app/Contents/MacOS/sift"
-    cp assets/brand/{icon.icns,Assets.car} "$app/Contents/Resources/"
+    icons="target/$target/app-icon"
+    cp "$icons"/{AppIcon.icns,Assets.car} "$app/Contents/Resources/"
     cat > "$app/Contents/Info.plist" <<PLIST
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -106,8 +126,6 @@ build-macos target="":
       <key>CFBundleDisplayName</key><string>Sift</string>
       <key>CFBundleIdentifier</key><string>dev.jfk.sift</string>
       <key>CFBundleExecutable</key><string>sift</string>
-      <key>CFBundleIconFile</key><string>icon.icns</string>
-      <key>CFBundleIconName</key><string>Icon</string>
       <key>CFBundlePackageType</key><string>APPL</string>
       <key>CFBundleShortVersionString</key><string>$version</string>
       <key>CFBundleVersion</key><string>$version</string>
@@ -116,6 +134,7 @@ build-macos target="":
     </dict>
     </plist>
     PLIST
+    /usr/libexec/PlistBuddy -c "Merge $icons/Info.plist" "$app/Contents/Info.plist"
     plutil -lint "$app/Contents/Info.plist"
     if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
       codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app"

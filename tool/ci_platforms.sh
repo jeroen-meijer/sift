@@ -16,7 +16,7 @@ while IFS= read -r path; do
       macos=true
       windows=true
       ;;
-    .github/actions/setup-apple-signing/* | app/src/updates/macos.rs | engine/src/macos_window.rs | assets/brand/*.icns | assets/brand/Assets.car)
+    .github/actions/setup-apple-signing/* | app/src/updates/macos.rs | engine/src/macos_window.rs | assets/brand/AppIcon.icon/*)
       macos=true
       ;;
     app/build.rs | app/src/updates/windows.rs | assets/brand/*.ico | tool/*.iss)

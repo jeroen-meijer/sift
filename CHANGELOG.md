@@ -1,5 +1,8 @@
 ## Upcoming
 
+- fix(macos): the Dock could keep showing Sift's old, lighter icon after an update
+- ci(macos): compile the app icon from its source for every Mac build and check it in CI
+
 ## 1.3.0
 
 - style(ui): use light text on a dark tint for primary buttons in dark themes
